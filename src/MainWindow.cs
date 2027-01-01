@@ -1391,6 +1391,14 @@ public sealed class MainWindow : Window
 
     private void DrawSettings()
     {
+        var autoParty = configuration.AutoPairParty;
+        if (ImGui.Checkbox(T("Emparejar automáticamente con mi grupo"), ref autoParty))
+        {
+            configuration.AutoPairParty = autoParty;
+            saveConfiguration(configuration);
+        }
+        ImGui.TextWrapped(T("Requiere que ambas personas lo activen. Solo mientras compartáis grupo y estéis presentes. Respeta bloqueos y pausas."));
+
         ImGui.Text(T("Configuración"));
         ImGui.Text(T("Idioma"));
         var languageIndex = Array.IndexOf(Localization.Languages, configuration.Language);
