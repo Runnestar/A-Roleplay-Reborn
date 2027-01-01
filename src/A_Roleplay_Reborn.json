@@ -1,0 +1,13 @@
+{
+  "Author": "LuneStarMoonie",
+  "Name": "A Roleplay Reborn",
+  "Punchline": "Roleplay profiles and shared tabletop dice rolls.",
+  "Description": "Local roleplay profiles, D&D-style attributes and proficiencies, advantage/disadvantage rolls, local chat log output, and an opt-in user-hosted LAN sync room. No FFXIV server communication.",
+  "InternalName": "A_Roleplay_Reborn",
+  "ApplicableVersion": "any",
+  "RepoUrl": "https://github.com/LuneStarMoonie/A-Roleplay-Reborn",
+  "Tags": [
+    "Roleplaying",
+    "Utility"
+  ]
+}
