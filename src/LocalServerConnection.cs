@@ -129,7 +129,11 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
     private async Task<Stored> ReadProfile(HttpResponseMessage response)
     {
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<Stored>(lifetime.Token).ConfigureAwait(false) ?? throw new InvalidDataException("Missing profile");
+        var profile = await response.Content.ReadFromJsonAsync<Stored>(lifetime.Token).ConfigureAwait(false) ?? throw new InvalidDataException("Missing profile");
+        using var select = new HttpRequestMessage(HttpMethod.Put, $"v1/me/active-profile/{profile.Id}");
+        using var selected = await SendAuthorized(select).ConfigureAwait(false);
+        selected.EnsureSuccessStatusCode();
+        return profile;
     }
 
     private static object StartingPayload(CharacterProfile profile)
