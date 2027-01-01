@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.SignalR.Client;
 
 namespace A_Roleplay_Reborn;
 
-internal sealed class LocalServerConnection : IAsyncDisposable
+internal sealed partial class LocalServerConnection : IAsyncDisposable
 {
     private static readonly Uri Endpoint = new UriBuilder("http", IPAddress.Loopback.ToString(), 5080).Uri;
     private readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false }) { BaseAddress = Endpoint };
@@ -17,6 +17,7 @@ internal sealed class LocalServerConnection : IAsyncDisposable
     private readonly HubConnection hub;
     private Session? session;
     private Task? connecting;
+    private long nextConnectAttempt;
     internal string Status => connecting is { IsFaulted: true } ? "Connection failed" : hub.State.ToString();
 
     internal LocalServerConnection(string directory)
@@ -29,17 +30,109 @@ internal sealed class LocalServerConnection : IAsyncDisposable
             options.SkipNegotiation = true;
             options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets;
         }).WithAutomaticReconnect().Build();
+        hub.On("PairsChanged", InvalidatePairs);
+        hub.Reconnected += _ => { InvalidatePairs(); return Task.CompletedTask; };
     }
 
     internal void Connect()
     {
-        if (hub.State == HubConnectionState.Disconnected && connecting is not { IsCompleted: false })
+        if (hub.State == HubConnectionState.Disconnected && connecting is not { IsCompleted: false } && Environment.TickCount64 >= nextConnectAttempt)
+        {
+            _ = connecting?.Exception;
+            nextConnectAttempt = Environment.TickCount64 + 15000;
             connecting = hub.StartAsync(lifetime.Token);
+        }
     }
 
     internal bool Connected => hub.State == HubConnectionState.Connected;
 
-    internal async Task<string> UploadStartingProfile(CharacterProfile profile)
+    internal sealed record Details(string RaceApparent,
+        string Background,
+        string AlignmentOrder,
+        string AlignmentMorality,
+        string ApparentGender,
+        string SexualOrientation,
+        string PublicDescription,
+        bool NameIsPublic,
+        bool ClassIsPublic,
+        bool RaceIsPublic,
+        bool GenderIsPublic,
+        bool OrientationIsPublic,
+        bool DescriptionIsPublic,
+        bool AgeIsPublic)
+    {
+        internal static Details From(CharacterProfile profile) => new(
+            profile.RaceApparent,
+            profile.Background,
+            profile.AlignmentOrder,
+            profile.AlignmentMorality,
+            profile.ApparentGender,
+            profile.SexualOrientation,
+            profile.PublicDescription,
+            profile.NameIsPublic,
+            profile.ClassIsPublic,
+            profile.RaceIsPublic,
+            profile.GenderIsPublic,
+            profile.OrientationIsPublic,
+            profile.DescriptionIsPublic,
+            profile.AgeIsPublic);
+
+        internal void Apply(CharacterProfile profile)
+        {
+            profile.RaceApparent = RaceApparent;
+            profile.Background = Background;
+            profile.AlignmentOrder = AlignmentOrder;
+            profile.AlignmentMorality = AlignmentMorality;
+            profile.ApparentGender = ApparentGender;
+            profile.SexualOrientation = SexualOrientation;
+            profile.PublicDescription = PublicDescription;
+            profile.NameIsPublic = NameIsPublic;
+            profile.ClassIsPublic = ClassIsPublic;
+            profile.RaceIsPublic = RaceIsPublic;
+            profile.GenderIsPublic = GenderIsPublic;
+            profile.OrientationIsPublic = OrientationIsPublic;
+            profile.DescriptionIsPublic = DescriptionIsPublic;
+            profile.AgeIsPublic = AgeIsPublic;
+        }
+    }
+
+    internal sealed record Fields(string Name, string ClassName, int ApparentAge, Details? Details)
+    {
+        internal static Fields From(CharacterProfile profile) => new(profile.Name, profile.ClassName, profile.ApparentAge, LocalServerConnection.Details.From(profile));
+    }
+
+    internal sealed record Stored(Guid Id, string Name, string ClassName, int ApparentAge, long Revision, Details? Details)
+    {
+        internal Fields Values => new(Name, ClassName, ApparentAge, Details);
+    }
+
+    internal async Task<Stored> LoadOrCreate(CharacterProfile profile)
+    {
+        var id = profile.Id;
+        var payload = StartingPayload(profile);
+        using var read = new HttpRequestMessage(HttpMethod.Get, $"v1/profiles/{id}");
+        using var existing = await SendAuthorized(read).ConfigureAwait(false);
+        if (existing.StatusCode != HttpStatusCode.NotFound) return await ReadProfile(existing).ConfigureAwait(false);
+
+        using var create = new HttpRequestMessage(HttpMethod.Post, "v1/profiles") { Content = JsonContent.Create(payload) };
+        using var created = await SendAuthorized(create).ConfigureAwait(false);
+        return await ReadProfile(created).ConfigureAwait(false);
+    }
+
+    internal async Task<Stored> UpdateProfile(Guid id, long revision, Fields fields)
+    {
+        using var update = new HttpRequestMessage(HttpMethod.Put, $"v1/profiles/{id}?revision={revision}") { Content = JsonContent.Create(fields) };
+        using var response = await SendAuthorized(update).ConfigureAwait(false);
+        return await ReadProfile(response).ConfigureAwait(false);
+    }
+
+    private async Task<Stored> ReadProfile(HttpResponseMessage response)
+    {
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<Stored>(lifetime.Token).ConfigureAwait(false) ?? throw new InvalidDataException("Missing profile");
+    }
+
+    private static object StartingPayload(CharacterProfile profile)
     {
         var scores = new Dictionary<string,int>
         {
@@ -47,19 +140,10 @@ internal sealed class LocalServerConnection : IAsyncDisposable
             ["INT"]=profile.Intelligence, ["SAB"]=profile.Wisdom, ["CAR"]=profile.Charisma
         };
         var trained = profile.ProficiencyRanks.Where(pair => pair.Value == 1).Select(pair => pair.Key).ToArray();
-        using var request = new HttpRequestMessage(HttpMethod.Post, "v1/profiles");
-        request.Content = JsonContent.Create(new {
-            clientId = profile.Id, profile.Name, profile.ClassName, profile.ApparentAge,
+        return new {
+            clientId = profile.Id, profile.Name, profile.ClassName, profile.ApparentAge, details = Details.From(profile),
             build = new { scores, skills = trained.Where(k => k.StartsWith("skill:")).ToArray(),
                 saves = trained.Where(k => k.StartsWith("save:")).ToArray() }
-        });
-        using var response = await SendAuthorized(request).ConfigureAwait(false);
-        return (int)response.StatusCode switch
-        {
-            201 => "Ficha inicial guardada.",
-            409 => "Esta ficha ya existe.",
-            400 => "Revisa los puntos, habilidades y salvaciones iniciales.",
-            _ => $"HTTP {(int)response.StatusCode}"
         };
     }
 

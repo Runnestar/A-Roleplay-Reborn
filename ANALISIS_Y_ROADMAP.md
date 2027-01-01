@@ -441,3 +441,9 @@ Este documento fue actualizado el 30 de diciembre de 2026. La documentación pú
 - Miniwidget compacto, atajo `Ctrl+Shift+R` a Tiradas, primer uso con diálogo de creación, vista principal de tiradas y comandos `/arr`: completado en la milestone 8.
 - Localización base a inglés, japonés, alemán, francés y español: completada; nuevas cadenas y correcciones humanas siguen pendientes continuamente.
 - API pública IPC y posible integración con Character Select +: pendiente, separada de los slash commands.
+
+## Emparejamiento por código en desarrollo local
+
+El cliente muestra el código personal, las solicitudes entrantes y salientes, los pares activos y los bloqueos en Sincronización. La API admite aceptación permanente o de 24 horas y guarda la pausa individual. SignalR avisa de las invitaciones y aceptaciones. La lista se reconcilia al abrirla y periódicamente mientras se consulta.
+
+Pendiente de integración: identificar la ficha activa visible de cada par, aplicar las pausas a la entrega de eventos, comprobar presencia en la misma instancia, menú contextual y party opcional. Probar con dos clientes de Dalamud antes de pasar a integration.
