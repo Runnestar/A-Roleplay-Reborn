@@ -37,6 +37,49 @@ internal sealed class LocalServerConnection : IAsyncDisposable
             connecting = hub.StartAsync(lifetime.Token);
     }
 
+    internal bool Connected => hub.State == HubConnectionState.Connected;
+
+    internal async Task<string> UploadStartingProfile(CharacterProfile profile)
+    {
+        var scores = new Dictionary<string,int>
+        {
+            ["FUE"]=profile.Strength, ["DES"]=profile.Dexterity, ["CON"]=profile.Constitution,
+            ["INT"]=profile.Intelligence, ["SAB"]=profile.Wisdom, ["CAR"]=profile.Charisma
+        };
+        var trained = profile.ProficiencyRanks.Where(pair => pair.Value == 1).Select(pair => pair.Key).ToArray();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "v1/profiles");
+        request.Content = JsonContent.Create(new {
+            clientId = profile.Id, profile.Name, profile.ClassName, profile.ApparentAge,
+            build = new { scores, skills = trained.Where(k => k.StartsWith("skill:")).ToArray(),
+                saves = trained.Where(k => k.StartsWith("save:")).ToArray() }
+        });
+        using var response = await SendAuthorized(request).ConfigureAwait(false);
+        return (int)response.StatusCode switch
+        {
+            201 => "Ficha inicial guardada.",
+            409 => "Esta ficha ya existe.",
+            400 => "Revisa los puntos, habilidades y salvaciones iniciales.",
+            _ => $"HTTP {(int)response.StatusCode}"
+        };
+    }
+
+    internal async Task<string> StrengthCheck(Guid id)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"v1/profiles/{id}/rolls");
+        request.Content = JsonContent.Create(new { check = "FUE", mode = 0, extra = 0 });
+        using var response = await SendAuthorized(request).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode) return $"HTTP {(int)response.StatusCode}";
+        var result = await response.Content.ReadFromJsonAsync<RollResult>(lifetime.Token).ConfigureAwait(false);
+        return result == null ? "Respuesta vacía" : $"FUE · D20 ({result.Kept}) {result.Modifier:+0;-0;+0} = {result.Total}";
+    }
+
+    private async Task<HttpResponseMessage> SendAuthorized(HttpRequestMessage request)
+    {
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", await GetTokenAsync().ConfigureAwait(false));
+        return await http.SendAsync(request, lifetime.Token).ConfigureAwait(false);
+    }
+
+    private sealed record RollResult(int Kept, int Modifier, int Total);
     private async Task<string?> GetTokenAsync()
     {
         var ct = lifetime.Token;

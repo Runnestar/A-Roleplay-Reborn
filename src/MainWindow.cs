@@ -1460,6 +1460,7 @@ public sealed class MainWindow : Window
         }
     }
 
+    private Task<string>? localProfileOperation;
     internal LocalServerConnection? LocalServer { get; set; }
     private void DrawSynchronization()
     {
@@ -1469,6 +1470,23 @@ public sealed class MainWindow : Window
             if (ImGui.Button("ARR local · SignalR")) server.Connect();
             ImGui.SameLine();
             ImGui.TextUnformatted(server.Status);
+            if (server.Connected)
+            {
+                var current = configuration.ActiveProfile;
+                ImGui.BeginDisabled(localProfileOperation is { IsCompleted: false } || current.Level != 1);
+                if (ImGui.Button("Guardar ficha inicial en servidor local"))
+                    localProfileOperation = server.UploadStartingProfile(current);
+                if (ImGui.Button("Probar tirada de Fuerza en servidor local"))
+                    localProfileOperation = server.StrengthCheck(current.Id);
+                ImGui.EndDisabled();
+                if (localProfileOperation is { IsCompletedSuccessfully: true } completed)
+                    ImGui.TextWrapped(completed.Result);
+                else if (localProfileOperation is { IsFaulted: true } failed)
+                {
+                    _ = failed.Exception;
+                    ImGui.TextWrapped("Error de conexión con el servidor local.");
+                }
+            }
         }
         if (ImGui.CollapsingHeader(L("Sala temporal de tiradas"), ImGuiTreeNodeFlags.DefaultOpen))
             DrawSyncControls();
