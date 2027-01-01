@@ -166,6 +166,7 @@ public sealed class Plugin : IDalamudPlugin
 
             hotkeyWasDown = hotkeyDown;
             mainWindow.UpdateLoginAssignment();
+            mainWindow.UpdateServer();
             ApplyLavenderTheme(configuration);
             try
             {

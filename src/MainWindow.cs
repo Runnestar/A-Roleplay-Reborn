@@ -1460,37 +1460,97 @@ public sealed class MainWindow : Window
         }
     }
 
-    private Task<string>? localProfileOperation;
+    private Task<string>? strengthResult;
+    private string rollerName = "";
+    private Task<LocalServerConnection.Stored>? profileRequest;
+    private LocalServerConnection.Stored? storedProfile;
+    private Guid syncTarget;
+    private LocalServerConnection.Fields? submitted;
+    private long nextSync;
+    private string syncMessage = "";
+
     internal LocalServerConnection? LocalServer { get; set; }
     private void DrawSynchronization()
     {
         ImGui.Text(L("Sincronización"));
         if (LocalServer is { } server)
         {
-            if (ImGui.Button("ARR local · SignalR")) server.Connect();
-            ImGui.SameLine();
-            ImGui.TextUnformatted(server.Status);
-            if (server.Connected)
+            ImGui.TextUnformatted($"ARR local · SignalR · {server.Status}");
+            if (server.Connected) pairingPanel.Draw(server, L);
+            var current = configuration.Profiles.FirstOrDefault(p => p.Id == configuration.ActiveProfileId && !p.IsArchived);
+            if (current == null) return;
+            ImGui.TextWrapped(current.Level == 1 ? syncMessage : "Sincronización de progresión pendiente.");
+            ImGui.BeginDisabled(!server.Connected || storedProfile?.Id != current.Id || current.Level != 1 || strengthResult != null);
+            if (ImGui.Button("Probar tirada de Fuerza en servidor local"))
             {
-                var current = configuration.ActiveProfile;
-                ImGui.BeginDisabled(localProfileOperation is { IsCompleted: false } || current.Level != 1);
-                if (ImGui.Button("Guardar ficha inicial en servidor local"))
-                    localProfileOperation = server.UploadStartingProfile(current);
-                if (ImGui.Button("Probar tirada de Fuerza en servidor local"))
-                    localProfileOperation = server.StrengthCheck(current.Id);
-                ImGui.EndDisabled();
-                if (localProfileOperation is { IsCompletedSuccessfully: true } completed)
-                    ImGui.TextWrapped(completed.Result);
-                else if (localProfileOperation is { IsFaulted: true } failed)
-                {
-                    _ = failed.Exception;
-                    ImGui.TextWrapped("Error de conexión con el servidor local.");
-                }
+                rollerName = current.Name;
+                strengthResult = server.StrengthCheck(current.Id);
             }
         }
         if (ImGui.CollapsingHeader(L("Sala temporal de tiradas"), ImGuiTreeNodeFlags.DefaultOpen))
             DrawSyncControls();
     }
+    internal void UpdateServer()
+    {
+        if (LocalServer is not { } server) return;
+        server.Connect();
+        if (strengthResult is { IsCompleted: true } roll)
+        {
+            strengthResult = null;
+            if (roll.IsCompletedSuccessfully) chatGui.Print($"[ARR] {rollerName} ({L("tú")}): {roll.Result}");
+            else { _ = roll.Exception; chatGui.Print("[ARR] Falló la tirada en el servidor."); }
+        }
+
+        var profile = configuration.Profiles.FirstOrDefault(p => p.Id == configuration.ActiveProfileId && !p.IsArchived);
+        if (profile == null) return;
+        var now = Environment.TickCount64;
+        if (profileRequest is { } pending)
+        {
+            if (!pending.IsCompleted) return;
+            profileRequest = null;
+            if (pending.IsCompletedSuccessfully)
+            {
+                storedProfile = pending.Result;
+                if (profile.Id == syncTarget && submitted == LocalServerConnection.Fields.From(profile))
+                {
+                    profile.Name = characterName = storedProfile.Name;
+                    profile.ClassName = storedProfile.ClassName;
+                    profile.ApparentAge = storedProfile.ApparentAge;
+                    storedProfile.Details?.Apply(profile);
+                    if (submitted != storedProfile.Values) saveConfiguration(configuration);
+                }
+                syncMessage = $"Ficha sincronizada · revisión {storedProfile.Revision}";
+            }
+            else
+            {
+                var error = pending.Exception?.GetBaseException() as System.Net.Http.HttpRequestException;
+                syncMessage = $"Ficha pendiente de sincronización · {error?.StatusCode?.ToString() ?? "desconectado"}";
+                if (error?.StatusCode == System.Net.HttpStatusCode.Conflict) storedProfile = null;
+                nextSync = now + 15000;
+            }
+        }
+        if (syncTarget != profile.Id)
+        {
+            syncTarget = profile.Id;
+            storedProfile = null;
+            submitted = null;
+            nextSync = 0;
+            syncMessage = "";
+        }
+        if (!server.Connected || profile.Level != 1) return;
+        var fields = LocalServerConnection.Fields.From(profile);
+        if (submitted != fields)
+        {
+            submitted = fields;
+            nextSync = now + 700;
+        }
+        if (now < nextSync || storedProfile?.Values == fields) return;
+        profileRequest = storedProfile is null ? server.LoadOrCreate(profile)
+            : server.UpdateProfile(profile.Id, storedProfile.Revision, fields);
+    }
+
+    private readonly PairingPanel pairingPanel = new();
+
 
     private void DrawSyncControls()
     {
@@ -1516,6 +1576,7 @@ public sealed class MainWindow : Window
                 }
                 catch (Exception ex) { Plugin.Log.Error(ex, "Could not host a roleplay sync session."); }
             }
+            ImGui.EndDisabled();
 
             var host = configuration.SyncHost;
             ImGui.SetNextItemWidth(220);
