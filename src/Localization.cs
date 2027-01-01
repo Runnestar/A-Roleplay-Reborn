@@ -9,6 +9,7 @@ internal static class Localization
     // Columns follow Languages; Spanish source strings make untranslated additions visible during development.
     private static readonly IReadOnlyDictionary<string, string[]> Texts = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
+        ["Guía rápida"] = ["Quick guide", "クイックガイド", "Kurzanleitung", "Guide rapide", "Guía rápida"],
         ["Ficha del personaje"] = ["Character Sheet", "キャラクターシート", "Charakterbogen", "Fiche de personnage", "Ficha del personaje"],
         ["Menú de tiradas"] = ["Rolls", "ロール", "Würfe", "Jets", "Menú de tiradas"],
         ["Lista de personajes"] = ["Characters", "キャラクター一覧", "Charaktere", "Personnages", "Lista de personajes"],

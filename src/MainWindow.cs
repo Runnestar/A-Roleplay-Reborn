@@ -97,7 +97,7 @@ public sealed class MainWindow : Window
     private bool levelUpDialogOpen;
     private bool creationDialogOpen;
     private readonly bool requireFirstProfile;
-    private bool firstRunCreationStarted;
+    public Action? OpenWelcome { get; set; }
 
     private string T(string source) => Localization.Get(configuration.Language, source);
 
@@ -150,16 +150,6 @@ public sealed class MainWindow : Window
 
     public override void Draw()
     {
-        if (requireFirstProfile && !firstRunCreationStarted && configuration.Profiles.Count == 1 && configuration.Profiles[0].Name == "Ariane Voss")
-        {
-            creationDraft = new CharacterProfile();
-            creationName = string.Empty;
-            creationClass = string.Empty;
-            creationSkills.Clear();
-            creationSaves.Clear();
-            creationDialogOpen = true;
-            firstRunCreationStarted = true;
-        }
         while (incomingProfileChanges.TryDequeue(out var changedName))
         {
             profileNotice = Localization.Format(configuration.Language, "Otro jugador ahora interpreta a {0}.", changedName);
@@ -212,6 +202,12 @@ public sealed class MainWindow : Window
     {
         activeSection = Section.Rolls;
         IsOpen = true;
+    }
+
+    public void OpenCharacterCreation()
+    {
+        IsOpen = true;
+        BeginCharacterCreation();
     }
 
     public bool SwitchProfile(string name)
@@ -316,6 +312,8 @@ public sealed class MainWindow : Window
             ImGui.TableSetupColumn(L("right"), ImGuiTableColumnFlags.WidthStretch, 1);
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
+            if (ImGui.SmallButton(L("Guía rápida")))
+                OpenWelcome?.Invoke();
             ImGui.TableNextColumn();
 
             var menuSections = new[]
@@ -1462,9 +1460,16 @@ public sealed class MainWindow : Window
         }
     }
 
+    internal LocalServerConnection? LocalServer { get; set; }
     private void DrawSynchronization()
     {
         ImGui.Text(L("Sincronización"));
+        if (LocalServer is { } server)
+        {
+            if (ImGui.Button("ARR local · SignalR")) server.Connect();
+            ImGui.SameLine();
+            ImGui.TextUnformatted(server.Status);
+        }
         if (ImGui.CollapsingHeader(L("Sala temporal de tiradas"), ImGuiTreeNodeFlags.DefaultOpen))
             DrawSyncControls();
     }

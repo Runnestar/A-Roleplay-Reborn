@@ -41,6 +41,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly PluginConfiguration configuration;
     private readonly MainWindow mainWindow;
     private readonly RollWidgetWindow rollWidget;
+    private readonly WelcomeWindow welcomeWindow;
     private bool hotkeyWasDown;
 
     public Plugin()
@@ -50,9 +51,19 @@ public sealed class Plugin : IDalamudPlugin
         configuration = storedConfiguration ?? new PluginConfiguration();
         configuration.InitializeProfiles();
         mainWindow = new MainWindow(configuration, SaveConfiguration, syncService, ObjectTable, ChatGui, fileDialogManager, TextureProvider, requireFirstProfile);
+        mainWindow.LocalServer = new LocalServerConnection(PluginInterface.GetPluginConfigDirectory());
         rollWidget = new RollWidgetWindow(mainWindow, configuration, mainWindow.DiceMenuIcon, SaveConfiguration);
+        welcomeWindow = new WelcomeWindow(configuration, () =>
+        {
+            mainWindow.OpenCharacterCreation();
+        });
+        mainWindow.OpenWelcome = () => welcomeWindow.IsOpen = true;
+        welcomeWindow.IsOpen = requireFirstProfile;
+        if (requireFirstProfile)
+            mainWindow.IsOpen = false;
         windowSystem.AddWindow(mainWindow);
         windowSystem.AddWindow(rollWidget);
+        windowSystem.AddWindow(welcomeWindow);
 
         PluginInterface.UiBuilder.Draw += OnDraw;
         PluginInterface.UiBuilder.OpenMainUi += ToggleMainWindow;
@@ -62,7 +73,7 @@ public sealed class Plugin : IDalamudPlugin
             ToggleCommand,
             new CommandInfo((_, args) => HandleCommand(args))
             {
-                HelpMessage = Localization.Get(configuration.Language, "Uso: /arr [open|close|widget|mini|roll <característica|salvación|habilidad>|switch <nombre de ficha>]. Ej.: /arr roll Atletismo"),
+                HelpMessage = Localization.Get(configuration.Language, "Uso: /arr [open|close|widget|mini|roll <característica|salvación|habilidad>|switch <nombre de ficha>]. Ej.: /arr roll Atletismo") + " /arr welcome",
                 ShowInHelp = true,
             });
     }
@@ -75,6 +86,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleMainWindow;
         windowSystem.RemoveAllWindows();
         mainWindow.DisposeAudio();
+        mainWindow.LocalServer?.DisposeAsync().AsTask().GetAwaiter().GetResult();
         syncService.Dispose();
     }
 
@@ -87,6 +99,9 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             case "open":
                 mainWindow.OpenRolls();
+                break;
+            case "welcome":
+                welcomeWindow.IsOpen = !welcomeWindow.IsOpen;
                 break;
             case "widget":
             case "mini":
@@ -143,8 +158,10 @@ public sealed class Plugin : IDalamudPlugin
 
             if (hotkeyDown && !hotkeyWasDown)
             {
-                mainWindow.OpenRolls();
-                mainWindow.IsOpen = true;
+                if (mainWindow.IsOpen)
+                    mainWindow.IsOpen = false;
+                else
+                    mainWindow.OpenRolls();
             }
 
             hotkeyWasDown = hotkeyDown;

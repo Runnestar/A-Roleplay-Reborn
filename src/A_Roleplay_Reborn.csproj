@@ -4,7 +4,7 @@
     <Version>0.1.0</Version>
     <AssemblyName>A_Roleplay_Reborn</AssemblyName>
     <RootNamespace>A_Roleplay_Reborn</RootNamespace>
-    <Nullable>enable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies><Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>14.0</LangVersion>
   </PropertyGroup>
@@ -20,5 +20,10 @@
       <HintPath>lib\NAudio.dll</HintPath>
       <Private>true</Private>
     </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.16" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.2" />
   </ItemGroup>
 </Project>

@@ -77,3 +77,5 @@ The source is an unofficial plugin project and is not affiliated with Square Eni
 ## D&D SRD attribution
 
 This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+On develop-local, open Synchronization and click ARR local · SignalR. Connected confirms an authenticated connection to the local Compose service on port 5080. A Windows-protected refresh token in develop-local.session preserves the local account between sessions.
