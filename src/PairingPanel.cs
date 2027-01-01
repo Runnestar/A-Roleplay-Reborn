@@ -60,7 +60,8 @@ internal sealed class PairingPanel
             foreach (var peer in list.Peers.Where(p => p.State == state))
             {
                 ImGui.PushID(peer.PeerId.ToString());
-                ImGui.TextWrapped(peer.PeerId.ToString());
+                var present = server.PresentPeers.FirstOrDefault(p => p.Account == peer.PeerId);
+                ImGui.TextWrapped(present?.Name ?? peer.PeerId.ToString());
                 if (peer.Expires is { } expiry) ImGui.TextWrapped($"{translate("Hasta")} {expiry.LocalDateTime:g}");
                 ImGui.BeginDisabled(changing != null);
                 if (state == "pending" && !peer.InitiatedByMe)

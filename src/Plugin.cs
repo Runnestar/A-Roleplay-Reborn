@@ -43,6 +43,8 @@ public sealed class Plugin : IDalamudPlugin
     private readonly RollWidgetWindow rollWidget;
     private readonly WelcomeWindow welcomeWindow;
     private bool hotkeyWasDown;
+    [PluginService]
+    internal static IClientState ClientState { get; private set; } = null!;
 
     public Plugin()
     {
@@ -167,6 +169,9 @@ public sealed class Plugin : IDalamudPlugin
             hotkeyWasDown = hotkeyDown;
             mainWindow.UpdateLoginAssignment();
             mainWindow.UpdateServer();
+            var player = ObjectTable.LocalPlayer;
+            mainWindow.LocalServer?.UpdatePresence(player?.EntityId ?? 0, ClientState.TerritoryType,
+                player?.CurrentWorld.RowId ?? 0, ObjectTable.OfType<Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter>().Select(p => p.EntityId).Take(512).ToArray());
             ApplyLavenderTheme(configuration);
             try
             {
