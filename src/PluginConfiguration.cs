@@ -17,6 +17,8 @@ public sealed class PluginConfiguration : IPluginConfiguration
 
     public int ProfileCardsPerRow { get; set; } = 3;
 
+    public bool AutoPairParty { get; set; }
+
     public bool RollWidgetEnabled { get; set; } = true;
 
     public float RollWidgetExpandedWidth { get; set; } = 250f;

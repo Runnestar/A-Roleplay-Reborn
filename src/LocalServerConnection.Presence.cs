@@ -8,7 +8,7 @@ internal sealed partial class LocalServerConnection
     private long nextPresence;
     internal PresentPeer[] PresentPeers { get; private set; } = [];
 
-    internal void UpdatePresence(uint actor, uint territory, uint world, uint[] visible)
+    internal void UpdatePresence(uint actor, uint territory, uint world, uint[] visible, bool autoParty, uint[] party)
     {
         if (presenceRequest is { IsCompleted: true })
         {
@@ -19,6 +19,6 @@ internal sealed partial class LocalServerConnection
         if (!Connected) { PresentPeers = []; return; }
         if (presenceRequest != null || Environment.TickCount64 < nextPresence) return;
         nextPresence = Environment.TickCount64 + 3000;
-        presenceRequest = hub.InvokeAsync<PresentPeer[]>("UpdatePresence", new { actor, territory, world, visible }, lifetime.Token);
+        presenceRequest = hub.InvokeAsync<PresentPeer[]>("UpdatePresence", new { actor, territory, world, visible, autoParty, party }, lifetime.Token);
     }
 }

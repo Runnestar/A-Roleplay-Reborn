@@ -77,6 +77,13 @@ public sealed class WelcomeWindow : Window
         ImGui.TextWrapped(Translate("Ctrl+Shift+R abre o cierra la vista de tiradas.",
             "Ctrl+Shift+R opens or closes the rolls view.", "Ctrl+Shift+R でロール画面を開閉します。",
             "Strg+Shift+R öffnet oder schließt die Würfelansicht.", "Ctrl+Maj+R ouvre ou ferme la vue des jets."));
+        var autoParty = configuration.AutoPairParty;
+        ImGui.TextWrapped(Localization.Get(configuration.Language, "Requiere que ambas personas lo activen. Solo mientras compartáis grupo y estéis presentes. Respeta bloqueos y pausas."));
+        if (ImGui.Checkbox(Localization.Get(configuration.Language, "Emparejar automáticamente con mi grupo"), ref autoParty))
+        {
+            configuration.AutoPairParty = autoParty;
+            Plugin.PluginInterface.SavePluginConfig(configuration);
+        }
         if (ImGui.Button(Translate("Crear ficha", "Create character sheet", "シートを作成", "Charakterbogen erstellen", "Créer une fiche"), new Vector2(210, 34)))
         {
             IsOpen = false;

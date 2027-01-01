@@ -42,6 +42,8 @@ public sealed class Plugin : IDalamudPlugin
     private readonly MainWindow mainWindow;
     private readonly RollWidgetWindow rollWidget;
     private readonly WelcomeWindow welcomeWindow;
+    [PluginService]
+    internal static IPartyList PartyList { get; private set; } = null!;
     private bool hotkeyWasDown;
     [PluginService]
     internal static IClientState ClientState { get; private set; } = null!;
@@ -171,7 +173,8 @@ public sealed class Plugin : IDalamudPlugin
             mainWindow.UpdateServer();
             var player = ObjectTable.LocalPlayer;
             mainWindow.LocalServer?.UpdatePresence(player?.EntityId ?? 0, ClientState.TerritoryType,
-                player?.CurrentWorld.RowId ?? 0, ObjectTable.OfType<Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter>().Select(p => p.EntityId).Take(512).ToArray());
+                player?.CurrentWorld.RowId ?? 0, ObjectTable.OfType<Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter>().Select(p => p.EntityId).Take(512).ToArray(),
+                configuration.AutoPairParty, configuration.AutoPairParty ? PartyList.Select(p => p.EntityId).ToArray() : []);
             ApplyLavenderTheme(configuration);
             try
             {

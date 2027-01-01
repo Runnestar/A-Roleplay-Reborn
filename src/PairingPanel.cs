@@ -53,6 +53,9 @@ internal sealed class PairingPanel
         Group("Peticiones pendientes", "pending");
         Group("Personas emparejadas", "active");
         Group("Personas bloqueadas", "blocked");
+        if (ImGui.CollapsingHeader(translate("Grupo temporal")))
+            foreach (var peer in server.PresentPeers.Where(p => !list.Peers.Any(saved => saved.PeerId == p.Account && saved.State == "active")))
+                ImGui.TextWrapped(peer.Name);
 
         void Group(string title, string state)
         {
