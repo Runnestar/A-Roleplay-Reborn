@@ -1470,26 +1470,6 @@ public sealed class MainWindow : Window
     private string syncMessage = "";
 
     internal LocalServerConnection? LocalServer { get; set; }
-    private void DrawSynchronization()
-    {
-        ImGui.Text(L("Sincronización"));
-        if (LocalServer is { } server)
-        {
-            ImGui.TextUnformatted($"ARR local · SignalR · {server.Status}");
-            if (server.Connected) pairingPanel.Draw(server, L);
-            var current = configuration.Profiles.FirstOrDefault(p => p.Id == configuration.ActiveProfileId && !p.IsArchived);
-            if (current == null) return;
-            ImGui.TextWrapped(current.Level == 1 ? syncMessage : "Sincronización de progresión pendiente.");
-            ImGui.BeginDisabled(!server.Connected || storedProfile?.Id != current.Id || current.Level != 1 || strengthResult != null);
-            if (ImGui.Button("Probar tirada de Fuerza en servidor local"))
-            {
-                rollerName = current.Name;
-                strengthResult = server.StrengthCheck(current.Id);
-            }
-        }
-        if (ImGui.CollapsingHeader(L("Sala temporal de tiradas"), ImGuiTreeNodeFlags.DefaultOpen))
-            DrawSyncControls();
-    }
     internal void UpdateServer()
     {
         if (LocalServer is not { } server) return;
@@ -1551,6 +1531,27 @@ public sealed class MainWindow : Window
 
     private readonly PairingPanel pairingPanel = new();
 
+    private void DrawSynchronization()
+    {
+        ImGui.Text(L("Sincronización"));
+        if (LocalServer is { } server)
+        {
+            ImGui.TextUnformatted($"ARR local · SignalR · {server.Status}");
+            if (server.Connected) pairingPanel.Draw(server, L);
+            var current = configuration.Profiles.FirstOrDefault(p => p.Id == configuration.ActiveProfileId && !p.IsArchived);
+            if (current == null) return;
+            ImGui.TextWrapped(current.Level == 1 ? syncMessage : "Sincronización de progresión pendiente.");
+            ImGui.BeginDisabled(!server.Connected || storedProfile?.Id != current.Id || current.Level != 1 || strengthResult != null);
+            if (ImGui.Button("Probar tirada de Fuerza en servidor local"))
+            {
+                rollerName = current.Name;
+                strengthResult = server.StrengthCheck(current.Id);
+            }
+            ImGui.EndDisabled();
+        }
+        if (ImGui.CollapsingHeader(L("Sala temporal de tiradas"), ImGuiTreeNodeFlags.DefaultOpen))
+            DrawSyncControls();
+    }
 
     private void DrawSyncControls()
     {
@@ -1576,7 +1577,6 @@ public sealed class MainWindow : Window
                 }
                 catch (Exception ex) { Plugin.Log.Error(ex, "Could not host a roleplay sync session."); }
             }
-            ImGui.EndDisabled();
 
             var host = configuration.SyncHost;
             ImGui.SetNextItemWidth(220);
