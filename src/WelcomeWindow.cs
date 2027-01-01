@@ -78,7 +78,7 @@ public sealed class WelcomeWindow : Window
             "Ctrl+Shift+R opens or closes the rolls view.", "Ctrl+Shift+R でロール画面を開閉します。",
             "Strg+Shift+R öffnet oder schließt die Würfelansicht.", "Ctrl+Maj+R ouvre ou ferme la vue des jets."));
         var autoParty = configuration.AutoPairParty;
-        ImGui.TextWrapped(Localization.Get(configuration.Language, "Requiere que ambas personas lo activen. Solo mientras compartáis grupo y estéis presentes. Respeta bloqueos y pausas."));
+        ImGui.TextWrapped(Localization.Get(configuration.Language, "Requiere que ambas personas lo activen. Solo funciona mientras estéis en el mismo grupo y presentes en la misma instancia. Respeta bloqueos y pausas."));
         if (ImGui.Checkbox(Localization.Get(configuration.Language, "Emparejar automáticamente con mi grupo"), ref autoParty))
         {
             configuration.AutoPairParty = autoParty;

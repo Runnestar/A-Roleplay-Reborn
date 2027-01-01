@@ -1391,13 +1391,6 @@ public sealed class MainWindow : Window
 
     private void DrawSettings()
     {
-        var autoParty = configuration.AutoPairParty;
-        if (ImGui.Checkbox(T("Emparejar automáticamente con mi grupo"), ref autoParty))
-        {
-            configuration.AutoPairParty = autoParty;
-            saveConfiguration(configuration);
-        }
-        ImGui.TextWrapped(T("Requiere que ambas personas lo activen. Solo mientras compartáis grupo y estéis presentes. Respeta bloqueos y pausas."));
 
         ImGui.Text(T("Configuración"));
         ImGui.Text(T("Idioma"));
@@ -1468,27 +1461,17 @@ public sealed class MainWindow : Window
         }
     }
 
-    private Task<string>? strengthResult;
-    private string rollerName = "";
     private Task<LocalServerConnection.Stored>? profileRequest;
     private LocalServerConnection.Stored? storedProfile;
     private Guid syncTarget;
     private LocalServerConnection.Fields? submitted;
     private long nextSync;
-    private string syncMessage = "";
 
     internal LocalServerConnection? LocalServer { get; set; }
     internal void UpdateServer()
     {
         if (LocalServer is not { } server) return;
         server.Connect();
-        if (strengthResult is { IsCompleted: true } roll)
-        {
-            strengthResult = null;
-            if (roll.IsCompletedSuccessfully) chatGui.Print($"[ARR] {rollerName} ({L("tú")}): {roll.Result}");
-            else { _ = roll.Exception; chatGui.Print("[ARR] Falló la tirada en el servidor."); }
-        }
-
         var profile = configuration.Profiles.FirstOrDefault(p => p.Id == configuration.ActiveProfileId && !p.IsArchived);
         if (profile == null) return;
         var now = Environment.TickCount64;
@@ -1507,12 +1490,11 @@ public sealed class MainWindow : Window
                     storedProfile.Details?.Apply(profile);
                     if (submitted != storedProfile.Values) saveConfiguration(configuration);
                 }
-                syncMessage = $"Ficha sincronizada · revisión {storedProfile.Revision}";
             }
             else
             {
                 var error = pending.Exception?.GetBaseException() as System.Net.Http.HttpRequestException;
-                syncMessage = $"Ficha pendiente de sincronización · {error?.StatusCode?.ToString() ?? "desconectado"}";
+                Plugin.Log.Warning(pending.Exception!, "Could not synchronize the active ARR profile.");
                 if (error?.StatusCode == System.Net.HttpStatusCode.Conflict) storedProfile = null;
                 nextSync = now + 15000;
             }
@@ -1523,7 +1505,6 @@ public sealed class MainWindow : Window
             storedProfile = null;
             submitted = null;
             nextSync = 0;
-            syncMessage = "";
         }
         if (!server.Connected || profile.Level != 1) return;
         var fields = LocalServerConnection.Fields.From(profile);
@@ -1542,20 +1523,19 @@ public sealed class MainWindow : Window
     private void DrawSynchronization()
     {
         ImGui.Text(L("Sincronización"));
+        var autoParty = configuration.AutoPairParty;
+        if (ImGui.Checkbox(T("Emparejar automáticamente con mi grupo"), ref autoParty))
+        {
+            configuration.AutoPairParty = autoParty;
+            saveConfiguration(configuration);
+        }
+        ImGui.TextWrapped(T("Requiere que ambas personas lo activen. Solo funciona mientras estéis en el mismo grupo y presentes en la misma instancia. Respeta bloqueos y pausas."));
+
         if (LocalServer is { } server)
         {
             ImGui.TextUnformatted($"ARR local · SignalR · {server.Status}");
             if (server.Connected) pairingPanel.Draw(server, L);
-            var current = configuration.Profiles.FirstOrDefault(p => p.Id == configuration.ActiveProfileId && !p.IsArchived);
-            if (current == null) return;
-            ImGui.TextWrapped(current.Level == 1 ? syncMessage : "Sincronización de progresión pendiente.");
-            ImGui.BeginDisabled(!server.Connected || storedProfile?.Id != current.Id || current.Level != 1 || strengthResult != null);
-            if (ImGui.Button("Probar tirada de Fuerza en servidor local"))
-            {
-                rollerName = current.Name;
-                strengthResult = server.StrengthCheck(current.Id);
-            }
-            ImGui.EndDisabled();
+
         }
         if (ImGui.CollapsingHeader(L("Sala temporal de tiradas"), ImGuiTreeNodeFlags.DefaultOpen))
             DrawSyncControls();

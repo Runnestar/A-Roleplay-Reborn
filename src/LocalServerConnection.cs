@@ -151,23 +151,12 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
         };
     }
 
-    internal async Task<string> StrengthCheck(Guid id)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"v1/profiles/{id}/rolls");
-        request.Content = JsonContent.Create(new { check = "FUE", mode = 0, extra = 0 });
-        using var response = await SendAuthorized(request).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode) return $"HTTP {(int)response.StatusCode}";
-        var result = await response.Content.ReadFromJsonAsync<RollResult>(lifetime.Token).ConfigureAwait(false);
-        return result == null ? "Respuesta vacía" : $"FUE · D20 ({result.Kept}) {result.Modifier:+0;-0;+0} = {result.Total}";
-    }
-
     private async Task<HttpResponseMessage> SendAuthorized(HttpRequestMessage request)
     {
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", await GetTokenAsync().ConfigureAwait(false));
         return await http.SendAsync(request, lifetime.Token).ConfigureAwait(false);
     }
 
-    private sealed record RollResult(int Kept, int Modifier, int Total);
     private async Task<string?> GetTokenAsync()
     {
         var ct = lifetime.Token;
