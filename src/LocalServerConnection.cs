@@ -32,6 +32,7 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
         }).WithAutomaticReconnect().Build();
         hub.On<RollResponse>("Roll", roll => Received.Enqueue(roll));
         hub.On<string>("ProfileChanged", name => Changes.Enqueue(name));
+        hub.On<Invitation>("PairRequested", peer => Invitations.Enqueue(peer));
         hub.On("PairsChanged", InvalidatePairs);
         hub.Reconnected += _ => { InvalidatePairs(); return Task.CompletedTask; };
     }
@@ -146,7 +147,7 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
         if (response.StatusCode != HttpStatusCode.NotFound) response.EnsureSuccessStatusCode();
     }
 
-    internal sealed record Stored(Guid Id, string Name, string ClassName, int ApparentAge, long Revision, Details? Details, Build? Build)
+    internal sealed record Stored(Guid Id, string Name, string ClassName, int ApparentAge, long Revision, Details? Details, Build? Build, bool HasPortrait)
     {
         internal void Apply(CharacterProfile profile)
         {

@@ -12,6 +12,9 @@ namespace A_Roleplay_Reborn;
 
 public sealed class Plugin : IDalamudPlugin
 {
+    [PluginService] internal static IContextMenu ContextMenu { get; private set; } = null!;
+    [PluginService] internal static ITextureReadbackProvider Readback { get; private set; } = null!;
+
     private const string ToggleCommand = "/arr";
 
     [PluginService]
@@ -68,6 +71,7 @@ public sealed class Plugin : IDalamudPlugin
         windowSystem.AddWindow(rollWidget);
         windowSystem.AddWindow(welcomeWindow);
 
+        ContextMenu.OnMenuOpened += mainWindow.OnContextMenu;
         PluginInterface.UiBuilder.Draw += OnDraw;
         PluginInterface.UiBuilder.OpenMainUi += ToggleMainWindow;
         PluginInterface.UiBuilder.OpenConfigUi += ToggleMainWindow;
@@ -87,6 +91,8 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.Draw -= OnDraw;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainWindow;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleMainWindow;
+        ContextMenu.OnMenuOpened -= mainWindow.OnContextMenu;
+        mainWindow.ClosePublicSheet();
         windowSystem.RemoveAllWindows();
         mainWindow.DisposeAudio();
         mainWindow.LocalServer?.DisposeAsync().AsTask().GetAwaiter().GetResult();
@@ -182,6 +188,7 @@ public sealed class Plugin : IDalamudPlugin
             {
                 rollWidget.IsOpen = configuration.RollWidgetEnabled;
                 windowSystem.Draw();
+                mainWindow.DrawSocial();
                 fileDialogManager.Draw();
             }
             finally

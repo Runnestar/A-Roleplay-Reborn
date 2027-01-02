@@ -452,4 +452,11 @@ El cliente muestra el código personal, las solicitudes entrantes y salientes, l
 - La ventana, los comandos y el widget solicitan las tiradas a la API. SignalR comunica cambios de ficha y resultados a conexiones presentes con permiso. La relación temporal de grupo requiere consentimiento mutuo. La presencia depende de visibilidad recíproca declarada por los clientes.
 - Se retiraron la sala TCP, el alojamiento y las opciones de conexión P2P. La configuración conserva preferencias de retrato, asignaciones y fichas locales pendientes de migración. Las fichas confirmadas se reconstruyen desde el servidor.
 - Las pruebas locales cubren dos conexiones SignalR, territorio, cambio de ficha, tiradas, pausa, bloqueo y progresión. Falta validar en FFXIV con dos clientes, incluida la separación de instancias del mismo territorio, el widget, los comandos y el chat.
-- Pendientes de desarrollo: panel privado con certificado, solicitudes por menú contextual, consulta pública y retratos, historial de pares, gestión de sesiones y códigos, recuperación de conflictos y desconexiones, revisión de privacidad y despliegues de integración y producción.
+- Pendientes de desarrollo: historial de pares, gestión de sesiones y códigos, recuperación de conflictos y desconexiones, revisión de privacidad y despliegues de integración y producción.
+
+## Actualización de administración, interacción y fichas públicas
+
+- Panel local en un puerto HTTPS separado con certificado de operador. El panel permite buscar cuentas y fichas, editar nombre, clase y edad, banear, cerrar sesiones y eliminar. El monitor mantiene resultados y tiempos en memoria durante un minuto, con un límite de 4096 registros.
+- Emparejar ARR desde el menú contextual de un jugador visible. El destinatario puede aceptar, aceptar por 24 horas, rechazar o bloquear. El nombre aparece en la notificación si se ha marcado como público.
+- Consultar ficha ARR muestra los campos publicados a jugadores con presencia recíproca, incluso sin emparejamiento. Los bloqueos y pausas impiden la consulta. Publicar retrato crea una copia independiente de 192 × 240. Para quitar la copia compartida se usa Retirar retrato público.
+- Pendiente de validación dentro de FFXIV con dos clientes. Comprobar menú sobre nombre y personaje, notificaciones, permisos por campo, recorte de retrato y retirada, pausa, bloqueo y cambio de instancia.

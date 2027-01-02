@@ -504,7 +504,7 @@ public sealed partial class MainWindow : Window
             {
                 if (!success || string.IsNullOrWhiteSpace(path))
                     return;
-                configuration.ActiveProfile.PortraitPath = path;
+                profile.PortraitPath = path;
                 saveConfiguration(configuration);
             });
         }
@@ -518,6 +518,7 @@ public sealed partial class MainWindow : Window
                 saveConfiguration(configuration);
             });
         }
+        PortraitControls(profile, hasImage);
     }
 
     private void DrawProfileMultiline(string label, string value, Action<string> assign, int maxLength, float height)
