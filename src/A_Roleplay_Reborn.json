@@ -2,7 +2,7 @@
   "Author": "Runnestar",
   "Name": "A Roleplay Reborn",
   "Punchline": "Roleplay profiles and shared tabletop dice rolls.",
-  "Description": "Multiplayer roleplay beta. Automatically connects to the ARR test server and stores character sheets there. Shares rolls with paired players and visible profile fields with nearby players. Use fictional test data only.",
+  "Description": "Multiplayer roleplay beta. Automatically connects to the ARR test server and stores character sheets there. Shares rolls with paired players. Selected portraits and public fields are visible to nearby players. Use fictional test data only.",
   "InternalName": "A_Roleplay_Reborn",
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/Runnestar/A-Roleplay-Reborn",

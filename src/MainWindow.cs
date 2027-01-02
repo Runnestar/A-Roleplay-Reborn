@@ -473,9 +473,7 @@ public sealed partial class MainWindow : Window
 
     private void DrawPortrait(CharacterProfile profile)
     {
-        ImGui.Text(L("Retrato"));
-        ImGui.SameLine();
-        ImGui.TextDisabled(L("Click en la foto para cambiar"));
+        ImGui.TextWrapped(T("Retrato público"));
         var portraitAvailableWidth = ImGui.GetContentRegionAvail().X;
         var portraitSize = Math.Clamp((int)portraitAvailableWidth + 8, 180, 360);
         if (ImGui.IsMouseDown(ImGuiMouseButton.Left) && profile.PortraitSize != portraitSize)
@@ -488,6 +486,10 @@ public sealed partial class MainWindow : Window
         var imagePath = profile.PortraitPath;
         var clicked = false;
         var hasImage = !string.IsNullOrWhiteSpace(imagePath) && File.Exists(imagePath);
+        if (hasImage && !profile.PortraitPending && confirmed.TryGetValue(profile.Id, out var saved) && !saved.HasPortrait)
+            ImGui.TextWrapped(T("Foto anterior privada. Vuelve a elegirla para compartirla."));
+        else if (hasImage)
+            ImGui.TextWrapped(T("Click en la foto para cambiar"));
         var imageStart = ImGui.GetCursorScreenPos();
         var displayedImageSize = new Vector2(portraitWidth, portraitHeight);
         if (hasImage)
@@ -519,6 +521,7 @@ public sealed partial class MainWindow : Window
                 if (!success || string.IsNullOrWhiteSpace(path))
                     return;
                 profile.PortraitPath = path;
+                profile.PortraitPending = true;
                 saveConfiguration(configuration);
             });
         }
@@ -529,10 +532,10 @@ public sealed partial class MainWindow : Window
             DrawProtectedDeleteButton($"portrait-{profile.Id}", () =>
             {
                 profile.PortraitPath = string.Empty;
+                profile.PortraitPending = true;
                 saveConfiguration(configuration);
             });
         }
-        PortraitControls(profile, hasImage);
     }
 
     private void DrawProfileMultiline(string label, string value, Action<string> assign, int maxLength, float height)
@@ -818,9 +821,10 @@ public sealed partial class MainWindow : Window
     {
         ImGui.TextColored(CreationPointsRemaining() == 0 ? new Vector4(0.35f, 0.9f, 0.58f, 1f) : AccentColor, Localization.Format(configuration.Language, "Puntos restantes: {0}/15", CreationPointsRemaining()));
         ImGui.Text(L("Características · máximo 15 al crear"));
-        if (!ImGui.BeginTable("arr-create-attributes", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.SizingStretchProp))
+        if (!ImGui.BeginTable("arr-create-attributes", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.SizingStretchProp))
             return;
         ImGui.TableSetupColumn(L("Característica"), ImGuiTableColumnFlags.WidthFixed, 125);
+        ImGui.TableSetupColumn(L("Modificador"), ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize(L("Modificador")).X + 8);
         ImGui.TableSetupColumn(L("-"), ImGuiTableColumnFlags.WidthFixed, 42);
         ImGui.TableSetupColumn(L("Valor"), ImGuiTableColumnFlags.WidthStretch);
         ImGui.TableSetupColumn(L("+"), ImGuiTableColumnFlags.WidthFixed, 42);
@@ -834,6 +838,9 @@ public sealed partial class MainWindow : Window
             ImGui.TableNextColumn();
             ImGui.Text(T(attribute.Name));
             ImGui.PushID($"create-{attribute.Abbreviation}");
+            ImGui.TableNextColumn();
+            var modifier = GetAttributeModifier(value);
+            ImGui.TextColored(modifier > 0 ? new Vector4(.35f, .9f, .58f, 1) : ImGui.GetStyle().Colors[(int)ImGuiCol.Text], FormatModifier(modifier));
             ImGui.TableNextColumn();
             ImGui.BeginDisabled(value <= 10);
             if (ImGui.Button(L("-"), new Vector2(-1, 0)))
@@ -1730,14 +1737,15 @@ public sealed partial class MainWindow : Window
     private void RefreshGameCharacterAssignment()
     {
         var player = objectTable.LocalPlayer;
-        if (player is null || player.ContentId == 0)
+        var contentId = Plugin.PlayerState.IsLoaded ? Plugin.PlayerState.ContentId : 0UL;
+        if (player is null || contentId == 0)
         {
             currentGameCharacterKey = string.Empty;
             currentGameCharacterName = T("No detectado");
             return;
         }
 
-        var detectedKey = player.ContentId.ToString("X16", System.Globalization.CultureInfo.InvariantCulture);
+        var detectedKey = contentId.ToString("X16", System.Globalization.CultureInfo.InvariantCulture);
         if (detectedKey == currentGameCharacterKey)
             return;
 

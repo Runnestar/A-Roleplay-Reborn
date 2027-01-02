@@ -58,7 +58,7 @@ public sealed class PluginConfiguration : IPluginConfiguration
     {
         var copy = (PluginConfiguration)MemberwiseClone();
         copy.Profiles = Profiles.Select(p => ServerProfiles.Contains(p.Id)
-            ? new CharacterProfile { Id = p.Id, PortraitPath = p.PortraitPath, PortraitSize = p.PortraitSize, IsArchived = p.IsArchived }
+            ? new CharacterProfile { Id = p.Id, PortraitPath = p.PortraitPath, PortraitPending = p.PortraitPending, PortraitSize = p.PortraitSize, IsArchived = p.IsArchived }
             : p).ToList();
         return copy;
     }

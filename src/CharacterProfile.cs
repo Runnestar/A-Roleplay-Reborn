@@ -20,6 +20,7 @@ public sealed class CharacterProfile
     public bool IsArchived { get; set; }
 
     public string PortraitPath { get; set; } = string.Empty;
+    public bool PortraitPending { get; set; }
 
     public int PortraitSize { get; set; } = 230;
 

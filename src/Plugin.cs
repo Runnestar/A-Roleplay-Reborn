@@ -49,6 +49,9 @@ public sealed class Plugin : IDalamudPlugin
     private bool hotkeyWasDown;
     [PluginService]
     internal static IClientState ClientState { get; private set; } = null!;
+    [PluginService]
+    internal static IPlayerState PlayerState { get; private set; } = null!;
+    private bool assignmentUnavailable;
 
     public Plugin()
     {
@@ -174,7 +177,15 @@ public sealed class Plugin : IDalamudPlugin
             }
 
             hotkeyWasDown = hotkeyDown;
-            mainWindow.UpdateLoginAssignment();
+            if (!assignmentUnavailable)
+            {
+                try { mainWindow.UpdateLoginAssignment(); }
+                catch (MissingMemberException ex)
+                {
+                    assignmentUnavailable = true;
+                    Log.Warning(ex, "ARR automatic character assignment unavailable in this Dalamud version.");
+                }
+            }
             mainWindow.UpdateServer();
             if (mainWindow.LocalServer is { PresenceDue: true })
             {
