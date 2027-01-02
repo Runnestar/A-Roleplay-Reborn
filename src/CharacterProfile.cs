@@ -95,7 +95,7 @@ public sealed class CharacterProfile
         var previousCurrentHp = CurrentHp;
 
         SetAttribute(attribute, Math.Min(20, attributeValue + 1));
-        ProficiencyRanks[newSkillId] = 1;
+        if (!string.IsNullOrEmpty(newSkillId)) ProficiencyRanks[newSkillId] = 1;
         if (masterySkillId is not null)
             ProficiencyRanks[masterySkillId] = 2;
         Level++;

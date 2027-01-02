@@ -12,6 +12,9 @@ namespace A_Roleplay_Reborn;
 
 public sealed class Plugin : IDalamudPlugin
 {
+    [PluginService] internal static IContextMenu ContextMenu { get; private set; } = null!;
+    [PluginService] internal static ITextureReadbackProvider Readback { get; private set; } = null!;
+
     private const string ToggleCommand = "/arr";
 
     [PluginService]
@@ -37,23 +40,38 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly WindowSystem windowSystem = new("A_Roleplay_Reborn");
     private readonly FileDialogManager fileDialogManager = new();
-    private readonly SyncService syncService = new();
     private readonly PluginConfiguration configuration;
     private readonly MainWindow mainWindow;
     private readonly RollWidgetWindow rollWidget;
+    private readonly WelcomeWindow welcomeWindow;
+    [PluginService]
+    internal static IPartyList PartyList { get; private set; } = null!;
     private bool hotkeyWasDown;
+    [PluginService]
+    internal static IClientState ClientState { get; private set; } = null!;
 
     public Plugin()
     {
         var storedConfiguration = PluginInterface.GetPluginConfig() as PluginConfiguration;
-        var requireFirstProfile = storedConfiguration is null || storedConfiguration.Profiles is null || storedConfiguration.Profiles.Count == 0;
+        var requireFirstProfile = storedConfiguration is null;
         configuration = storedConfiguration ?? new PluginConfiguration();
         configuration.InitializeProfiles();
-        mainWindow = new MainWindow(configuration, SaveConfiguration, syncService, ObjectTable, ChatGui, fileDialogManager, TextureProvider, requireFirstProfile);
+        mainWindow = new MainWindow(configuration, SaveConfiguration, ObjectTable, ChatGui, fileDialogManager, TextureProvider, requireFirstProfile);
+        mainWindow.LocalServer = new LocalServerConnection(PluginInterface.GetPluginConfigDirectory());
         rollWidget = new RollWidgetWindow(mainWindow, configuration, mainWindow.DiceMenuIcon, SaveConfiguration);
+        welcomeWindow = new WelcomeWindow(configuration, () =>
+        {
+            mainWindow.OpenCharacterCreation();
+        });
+        mainWindow.OpenWelcome = () => welcomeWindow.IsOpen = true;
+        welcomeWindow.IsOpen = requireFirstProfile;
+        if (requireFirstProfile)
+            mainWindow.IsOpen = false;
         windowSystem.AddWindow(mainWindow);
         windowSystem.AddWindow(rollWidget);
+        windowSystem.AddWindow(welcomeWindow);
 
+        ContextMenu.OnMenuOpened += mainWindow.OnContextMenu;
         PluginInterface.UiBuilder.Draw += OnDraw;
         PluginInterface.UiBuilder.OpenMainUi += ToggleMainWindow;
         PluginInterface.UiBuilder.OpenConfigUi += ToggleMainWindow;
@@ -62,7 +80,7 @@ public sealed class Plugin : IDalamudPlugin
             ToggleCommand,
             new CommandInfo((_, args) => HandleCommand(args))
             {
-                HelpMessage = Localization.Get(configuration.Language, "Uso: /arr [open|close|widget|mini|roll <característica|salvación|habilidad>|switch <nombre de ficha>]. Ej.: /arr roll Atletismo"),
+                HelpMessage = Localization.Get(configuration.Language, "Uso: /arr [open|close|widget|mini|roll <característica|salvación|habilidad>|switch <nombre de ficha>]. Ej.: /arr roll Atletismo") + " /arr welcome",
                 ShowInHelp = true,
             });
     }
@@ -73,9 +91,12 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.Draw -= OnDraw;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainWindow;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleMainWindow;
+        ContextMenu.OnMenuOpened -= mainWindow.OnContextMenu;
+        mainWindow.ClosePublicSheet();
         windowSystem.RemoveAllWindows();
         mainWindow.DisposeAudio();
-        syncService.Dispose();
+        mainWindow.LocalServer?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+
     }
 
     private void HandleCommand(string args)
@@ -87,6 +108,9 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             case "open":
                 mainWindow.OpenRolls();
+                break;
+            case "welcome":
+                welcomeWindow.IsOpen = !welcomeWindow.IsOpen;
                 break;
             case "widget":
             case "mini":
@@ -143,17 +167,28 @@ public sealed class Plugin : IDalamudPlugin
 
             if (hotkeyDown && !hotkeyWasDown)
             {
-                mainWindow.OpenRolls();
-                mainWindow.IsOpen = true;
+                if (mainWindow.IsOpen)
+                    mainWindow.IsOpen = false;
+                else
+                    mainWindow.OpenRolls();
             }
 
             hotkeyWasDown = hotkeyDown;
             mainWindow.UpdateLoginAssignment();
+            mainWindow.UpdateServer();
+            if (mainWindow.LocalServer is { PresenceDue: true })
+            {
+                var player = ObjectTable.LocalPlayer;
+                mainWindow.LocalServer.UpdatePresence(player?.EntityId ?? 0, ClientState.TerritoryType,
+                player?.CurrentWorld.RowId ?? 0, ObjectTable.OfType<Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter>().Select(p => p.EntityId).Take(512).ToArray(),
+                configuration.AutoPairParty, configuration.AutoPairParty ? PartyList.Select(p => p.EntityId).ToArray() : []);
+            }
             ApplyLavenderTheme(configuration);
             try
             {
                 rollWidget.IsOpen = configuration.RollWidgetEnabled;
                 windowSystem.Draw();
+                mainWindow.DrawSocial();
                 fileDialogManager.Draw();
             }
             finally
@@ -169,7 +204,7 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     private void SaveConfiguration(PluginConfiguration configuration)
-        => PluginInterface.SavePluginConfig(configuration);
+        => PluginInterface.SavePluginConfig(configuration.ForStorage());
 
     private static void ApplyLavenderTheme(PluginConfiguration configuration)
     {

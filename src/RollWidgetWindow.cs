@@ -1,20 +1,20 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Game.ClientState.Keys;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Windowing;
 
 namespace A_Roleplay_Reborn;
 
-/// <summary>Compact hover-to-expand launcher for the most common roll actions.</summary>
 public sealed class RollWidgetWindow : Window
 {
     private readonly MainWindow mainWindow;
     private readonly PluginConfiguration configuration;
     private readonly ISharedImmediateTexture diceIcon;
     private readonly Action<PluginConfiguration> saveConfiguration;
-    private bool expanded;
     private bool wasHovered;
     private bool expandedSizeApplied;
+    private int category = -1;
 
     private static readonly (string Name, string Id)[] Skills =
     [
@@ -29,96 +29,143 @@ public sealed class RollWidgetWindow : Window
         ("Sigilo", "skill:stealth"), ("Supervivencia", "skill:survival"),
     ];
 
-    public RollWidgetWindow(MainWindow mainWindow, PluginConfiguration configuration, ISharedImmediateTexture diceIcon, Action<PluginConfiguration> saveConfiguration) : base("###ARRRollWidget", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoSavedSettings)
+    private static readonly (string Name, string Id)[] Attributes =
+    [
+        ("Fuerza", "FUE"), ("Destreza", "DES"), ("Constitución", "CON"),
+        ("Inteligencia", "INT"), ("Sabiduría", "SAB"), ("Carisma", "CAR"),
+    ];
+
+    public RollWidgetWindow(MainWindow mainWindow, PluginConfiguration configuration, ISharedImmediateTexture diceIcon, Action<PluginConfiguration> saveConfiguration)
+        : base("###ARRRollWidget", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         this.mainWindow = mainWindow;
         this.configuration = configuration;
         this.diceIcon = diceIcon;
         this.saveConfiguration = saveConfiguration;
-        Size = new Vector2(58, 58);
-        SizeCondition = ImGuiCond.FirstUseEver;
+        Size = new Vector2(64, 64);
+        SizeCondition = ImGuiCond.Always;
         Position = new Vector2(70, 260);
         PositionCondition = ImGuiCond.FirstUseEver;
         RespectCloseHotkey = false;
         AllowPinning = false;
     }
 
-    public override void Draw()
+    public override void PreDraw()
     {
         if (wasHovered && !expandedSizeApplied)
         {
-            Size = new Vector2(configuration.RollWidgetExpandedWidth, configuration.RollWidgetExpandedHeight);
-            SizeCondition = ImGuiCond.Always;
             expandedSizeApplied = true;
+            category = 0;
         }
         else if (!wasHovered && expandedSizeApplied)
         {
-            Size = new Vector2(58, 58);
-            SizeCondition = ImGuiCond.Always;
             expandedSizeApplied = false;
+            category = -1;
         }
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 24f);
-        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 20f);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(7, 7));
-        if (wasHovered)
+        const ImGuiWindowFlags compactFlags = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
+        Flags = wasHovered ? Flags & ~compactFlags : Flags | compactFlags;
+        Flags |= ImGuiWindowFlags.NoResize;
+        SizeCondition = ImGuiCond.Always;
+        if (!expandedSizeApplied)
         {
-            var windowMin = ImGui.GetWindowPos();
-            ImGui.GetWindowDrawList().AddRectFilled(windowMin, windowMin + ImGui.GetWindowSize(), ImGui.GetColorU32(new Vector4(0.12f, 0.12f, 0.15f, 0.92f)), 18f);
+            Size = new Vector2(64, 64);
+            return;
         }
 
+        string[] names = ["Características", "Salvaciones", "Habilidades"];
+        var headingWidth = names.Max(name => ImGui.CalcTextSize(Localization.Get(configuration.Language, name)).X);
+        var width = Math.Max(category == 2 ? 420f : 240f, headingWidth + 100f);
+        var count = configuration.HasActiveProfile ? (category == 2 ? Skills.Length : Attributes.Length) : 0;
+        if (category == 2) count = (count + 1) / 2;
+        var rowHeight = 23f + ImGui.GetStyle().ItemSpacing.Y;
+        var height = 145f + count * rowHeight;
+        var screenHeight = Math.Max(150f, ImGui.GetIO().DisplaySize.Y - 40f);
+        Size = new Vector2(width, Math.Min(height, screenHeight));
+    }
+
+    public override void Draw()
+    {
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 24f);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 24f);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(7, 7));
+        if (expandedSizeApplied)
+        {
+            var min = ImGui.GetWindowPos();
+            ImGui.GetWindowDrawList().AddRectFilled(min, min + ImGui.GetWindowSize(), ImGui.GetColorU32(new Vector4(0.12f, 0.12f, 0.15f, 0.92f)), 18f);
+        }
+        if (!expandedSizeApplied)
+            ImGui.SetCursorPos(new Vector2(10, 10));
         var clicked = ImGui.InvisibleButton("##arr-widget-trigger", new Vector2(44, 44));
         var buttonMin = ImGui.GetItemRectMin();
         var buttonMax = ImGui.GetItemRectMax();
-        var center = (buttonMin + buttonMax) * 0.5f;
-        var accent = new Vector4(configuration.AccentRed, configuration.AccentGreen, configuration.AccentBlue, 1f);
         var hovered = ImGui.IsItemHovered();
-        ImGui.GetWindowDrawList().AddCircleFilled(center, hovered ? 23f : 22f, ImGui.GetColorU32(accent), 48);
+        var accent = new Vector4(configuration.AccentRed, configuration.AccentGreen, configuration.AccentBlue, 1f);
+        ImGui.GetWindowDrawList().AddCircleFilled((buttonMin + buttonMax) * 0.5f, 22f, ImGui.GetColorU32(accent), 48);
         var icon = diceIcon.GetWrapOrEmpty();
         if (icon.Handle != nint.Zero)
-        {
-            var iconPadding = hovered ? 5f : 6f;
-            ImGui.GetWindowDrawList().AddImage(icon.Handle, buttonMin + new Vector2(iconPadding), buttonMax - new Vector2(iconPadding), Vector2.Zero, Vector2.One, ImGui.GetColorU32(new Vector4(0.96f, 0.94f, 1f, 1f)));
-        }
+            ImGui.GetWindowDrawList().AddImage(icon.Handle, buttonMin + new Vector2(6), buttonMax - new Vector2(6), Vector2.Zero, Vector2.One);
         if (clicked)
             mainWindow.OpenRolls();
         if (hovered)
             ImGui.SetTooltip(Localization.Get(configuration.Language, "Tiradas rápidas · pasa el cursor para desplegar"));
 
-        expanded = ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) || wasHovered;
-        if (expanded)
+        if (expandedSizeApplied)
         {
-            var actualSize = ImGui.GetWindowSize();
-            var width = Math.Clamp(actualSize.X, 220f, 600f);
-            var height = Math.Clamp(actualSize.Y, 300f, 1000f);
-            if (actualSize.X > 100f && actualSize.Y > 100f
-                && (Math.Abs(width - configuration.RollWidgetExpandedWidth) > 1f || Math.Abs(height - configuration.RollWidgetExpandedHeight) > 1f))
+            if (category >= 0)
             {
-                configuration.RollWidgetExpandedWidth = width;
-                configuration.RollWidgetExpandedHeight = height;
-                // SizeCondition remains Always for this hidden window. Keep its requested size
-                // in sync with ImGui's live size so the next frame doesn't snap back.
-                Size = new Vector2(width, height);
-                saveConfiguration(configuration);
+                string[] sectionNames = ["Características", "Salvaciones", "Habilidades"];
+                var heading = Localization.Get(configuration.Language, sectionNames[category]);
+                var textSize = ImGui.CalcTextSize(heading);
+                var rightEdge = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+                var textPos = new Vector2((buttonMax.X + rightEdge - textSize.X) * 0.5f, (buttonMin.Y + buttonMax.Y - textSize.Y) * 0.5f);
+                ImGui.GetWindowDrawList().AddText(textPos, ImGui.GetColorU32(ImGuiCol.Text), heading);
             }
             ImGui.Separator();
-            ImGui.TextDisabled(Localization.Get(configuration.Language, "Características"));
-            DrawChoice(Localization.Get(configuration.Language, "Fuerza"), "FUE", () => mainWindow.RollAttribute("FUE"));
-            DrawChoice(Localization.Get(configuration.Language, "Destreza"), "DES", () => mainWindow.RollAttribute("DES"));
-            DrawChoice(Localization.Get(configuration.Language, "Constitución"), "CON", () => mainWindow.RollAttribute("CON"));
-            DrawChoice(Localization.Get(configuration.Language, "Inteligencia"), "INT", () => mainWindow.RollAttribute("INT"));
-            DrawChoice(Localization.Get(configuration.Language, "Sabiduría"), "SAB", () => mainWindow.RollAttribute("SAB"));
-            DrawChoice(Localization.Get(configuration.Language, "Carisma"), "CAR", () => mainWindow.RollAttribute("CAR"));
-            ImGui.TextDisabled(Localization.Get(configuration.Language, "Salvaciones"));
-            DrawChoice(Localization.Get(configuration.Language, "Fuerza"), "save-FUE", () => mainWindow.RollSavingThrow("FUE"));
-            DrawChoice(Localization.Get(configuration.Language, "Destreza"), "save-DES", () => mainWindow.RollSavingThrow("DES"));
-            DrawChoice(Localization.Get(configuration.Language, "Constitución"), "save-CON", () => mainWindow.RollSavingThrow("CON"));
-            DrawChoice(Localization.Get(configuration.Language, "Inteligencia"), "save-INT", () => mainWindow.RollSavingThrow("INT"));
-            DrawChoice(Localization.Get(configuration.Language, "Sabiduría"), "save-SAB", () => mainWindow.RollSavingThrow("SAB"));
-            DrawChoice(Localization.Get(configuration.Language, "Carisma"), "save-CAR", () => mainWindow.RollSavingThrow("CAR"));
-            if (ImGui.CollapsingHeader(Localization.Get(configuration.Language, "Habilidades")))
+            string[] names = ["Características", "Salvaciones", "Habilidades"];
+            string[] symbols = ["C", "S", "H"];
+            for (var index = 0; index < names.Length; index++)
             {
-                foreach (var (name, id) in Skills)
-                    DrawChoice(Localization.Get(configuration.Language, name), id, () => mainWindow.RollSkillById(id));
+                if (index > 0) ImGui.SameLine();
+                var selected = category == index;
+                if (selected) ImGui.PushStyleColor(ImGuiCol.Button, accent);
+                ImGui.Button(symbols[index] + "##category", new Vector2(44, 44));
+                if (ImGui.IsItemHovered())
+                {
+                    category = index;
+                    ImGui.SetTooltip(Localization.Get(configuration.Language, names[index]));
+                }
+                if (selected) ImGui.PopStyleColor();
+            }
+            if (category >= 0 && configuration.HasActiveProfile)
+            {
+                ImGui.Separator();
+                if (category == 2)
+                {
+                    if (ImGui.BeginTable("arr-widget-skills", 2, ImGuiTableFlags.SizingStretchSame))
+                    {
+                        var rows = (Skills.Length + 1) / 2;
+                        for (var row = 0; row < rows; row++)
+                        {
+                            ImGui.TableNextRow();
+                            for (var column = 0; column < 2; column++)
+                            {
+                                ImGui.TableNextColumn();
+                                var index = column * rows + row;
+                                if (index >= Skills.Length) continue;
+                                var (name, id) = Skills[index];
+                                DrawChoice(Localization.Get(configuration.Language, name), id, () => mainWindow.RollSkillById(id));
+                            }
+                        }
+                        ImGui.EndTable();
+                    }
+                }
+                else
+                    foreach (var (name, id) in Attributes)
+                        DrawChoice(Localization.Get(configuration.Language, name), id, () =>
+                        {
+                            if (category == 0) mainWindow.RollAttribute(id);
+                            else mainWindow.RollSavingThrow(id);
+                        });
             }
         }
         wasHovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
@@ -127,7 +174,15 @@ public sealed class RollWidgetWindow : Window
 
     private static void DrawChoice(string label, string id, Action roll)
     {
-        if (ImGui.Button($"{label}##{id}", new Vector2(-1, 23)))
-            roll();
+        var mode = Plugin.KeyState[VirtualKey.CONTROL] ? 2 : Plugin.KeyState[VirtualKey.SHIFT] ? 1 : 0;
+        var color = mode == 1 ? new Vector4(0.18f, 0.48f, 0.26f, 1) : new Vector4(0.58f, 0.16f, 0.20f, 1);
+        if (mode != 0)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Button, color);
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, color * new Vector4(1.2f, 1.2f, 1.2f, 1));
+            ImGui.PushStyleColor(ImGuiCol.ButtonActive, color);
+        }
+        if (ImGui.Button($"{label}##{id}", new Vector2(-1, 23))) roll();
+        if (mode != 0) ImGui.PopStyleColor(3);
     }
 }

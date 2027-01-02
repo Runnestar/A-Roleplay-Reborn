@@ -441,3 +441,30 @@ Este documento fue actualizado el 30 de diciembre de 2026. La documentación pú
 - Miniwidget compacto, atajo `Ctrl+Shift+R` a Tiradas, primer uso con diálogo de creación, vista principal de tiradas y comandos `/arr`: completado en la milestone 8.
 - Localización base a inglés, japonés, alemán, francés y español: completada; nuevas cadenas y correcciones humanas siguen pendientes continuamente.
 - API pública IPC y posible integración con Character Select +: pendiente, separada de los slash commands.
+
+## Emparejamiento por código en desarrollo local
+
+El cliente muestra el código personal, las solicitudes entrantes y salientes, los pares activos y los bloqueos en Sincronización. La API admite aceptación permanente o de 24 horas y guarda la pausa individual. SignalR avisa de las invitaciones y aceptaciones. La lista se reconcilia al abrirla y periódicamente mientras se consulta.
+
+## Estado de eventos y autoridad del servidor en develop-local
+
+- El servidor valida la ficha activa, la revisión de las tiradas del plugin y el historial de progresión. La subida añade una característica hasta 20 y una competencia hasta agotar las 18 habilidades. Desde nivel 17 se omite la competencia. La maestría es opcional cada cinco niveles.
+- La ventana, los comandos y el widget solicitan las tiradas a la API. SignalR comunica cambios de ficha y resultados a conexiones presentes con permiso. La relación temporal de grupo requiere consentimiento mutuo. La presencia depende de visibilidad recíproca declarada por los clientes.
+- Se retiraron la sala TCP, el alojamiento y las opciones de conexión P2P. La configuración conserva preferencias de retrato, asignaciones y fichas locales pendientes de migración. Las fichas confirmadas se reconstruyen desde el servidor.
+- Las pruebas locales cubren dos conexiones SignalR, territorio, cambio de ficha, tiradas, pausa, bloqueo y progresión. Falta validar en FFXIV con dos clientes, incluida la separación de instancias del mismo territorio, el widget, los comandos y el chat.
+- Pendientes de desarrollo: historial de pares, gestión de sesiones y códigos, recuperación de conflictos y desconexiones, revisión de privacidad y despliegues de integración y producción.
+
+## Actualización de administración, interacción y fichas públicas
+
+- Panel local en un puerto HTTPS separado con certificado de operador. El panel permite buscar cuentas y fichas, editar nombre, clase y edad, banear, cerrar sesiones y eliminar. El monitor mantiene resultados y tiempos en memoria durante un minuto, con un límite de 4096 registros.
+- Emparejar ARR desde el menú contextual de un jugador visible. El destinatario puede aceptar, aceptar por 24 horas, rechazar o bloquear. El nombre aparece en la notificación si se ha marcado como público.
+- Consultar ficha ARR muestra los campos publicados a jugadores con presencia recíproca, incluso sin emparejamiento. Los bloqueos y pausas impiden la consulta. Publicar retrato crea una copia independiente de 192 × 240. Para quitar la copia compartida se usa Retirar retrato público.
+- Pendiente de validación dentro de FFXIV con dos clientes. Comprobar menú sobre nombre y personaje, notificaciones, permisos por campo, recorte de retrato y retirada, pausa, bloqueo y cambio de instancia.
+
+## Historial, sesiones y recuperación en develop-local
+
+- Sincronización incluye historial privado desde esta versión, con los últimos 100 encuentros por persona y modalidad, borrado individual del historial propio, rotación de código y renovación con cierre de las demás conexiones. Los encuentros de grupo se registran al detectar presencia mutua con consentimiento. No se reconstruye el pasado.
+- La reconexión vuelve a consultar las fichas. Un borrador pendiente permanece en memoria hasta cerrar el plugin. Si también cambian los campos remotos se pide elegir versión antes de guardar o tirar. Si se elimina la ficha remota se ofrece copiar el borrador. Nunca se reenvían tiradas automáticamente.
+- Verificación local con checks/Connection.csproj en Windows y checks/Events.csproj en el servidor. Usan cuentas de prueba nuevas en la API local.
+- Pendiente en juego con dos clientes: interrumpir la red durante una edición, modificar la misma ficha desde administración, reconectar y probar ambas opciones. Verificar una sola entrega de tiradas y cambios, la salida de grupo y la separación entre instancias de igual territorio.
+- Siguientes etapas: IPC para integraciones, revisión de privacidad y requisitos de Dalamud, integración remota, producción y distribución.
