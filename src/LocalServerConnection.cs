@@ -129,7 +129,6 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
         string ApparentGender,
         string SexualOrientation,
         string PublicDescription,
-        bool NameIsPublic,
         bool ClassIsPublic,
         bool RaceIsPublic,
         bool GenderIsPublic,
@@ -137,6 +136,7 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
         bool DescriptionIsPublic,
         bool AgeIsPublic)
     {
+        public bool NameIsPublic => true;
         internal static Details From(CharacterProfile profile) => new(
             profile.RaceApparent,
             profile.Background,
@@ -145,7 +145,6 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
             profile.ApparentGender,
             profile.SexualOrientation,
             profile.PublicDescription,
-            profile.NameIsPublic,
             profile.ClassIsPublic,
             profile.RaceIsPublic,
             profile.GenderIsPublic,
@@ -162,7 +161,6 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
             profile.ApparentGender = ApparentGender;
             profile.SexualOrientation = SexualOrientation;
             profile.PublicDescription = PublicDescription;
-            profile.NameIsPublic = NameIsPublic;
             profile.ClassIsPublic = ClassIsPublic;
             profile.RaceIsPublic = RaceIsPublic;
             profile.GenderIsPublic = GenderIsPublic;

@@ -15,8 +15,6 @@ public sealed class CharacterProfile
 
     public string Name { get; set; } = "Nuevo personaje";
 
-    public bool NameIsPublic { get; set; }
-
     public bool IsArchived { get; set; }
 
     public string PortraitPath { get; set; } = string.Empty;
@@ -170,7 +168,6 @@ public sealed class CharacterProfile
         var copy = new CharacterProfile
         {
             Name = name,
-            NameIsPublic = NameIsPublic,
             IsArchived = false,
             PortraitPath = PortraitPath,
             PortraitSize = PortraitSize,

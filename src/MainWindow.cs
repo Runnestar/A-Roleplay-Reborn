@@ -442,7 +442,7 @@ public sealed partial class MainWindow : Window
         ImGui.TableSetupColumn(L("Retrato"), ImGuiTableColumnFlags.WidthFixed, profile.PortraitSize + 8);
         ImGui.TableNextRow();
         ImGui.TableNextColumn();
-        DrawPublicTextField("Nombre", profile.Name, value => { profile.Name = value; characterName = value; }, 80, profile.NameIsPublic, value => profile.NameIsPublic = value);
+        DrawProfileTextField("Nombre público", profile.Name, value => { profile.Name = value; characterName = value; }, 80);
         DrawPublicTextField("Raza aparente", profile.RaceApparent, value => profile.RaceApparent = value, 80, profile.RaceIsPublic, value => profile.RaceIsPublic = value);
         DrawPublicTextField("Clase", profile.ClassName, value => profile.ClassName = value, 64, profile.ClassIsPublic, value => profile.ClassIsPublic = value);
         DrawPublicTextField("Género aparente", profile.ApparentGender, value => profile.ApparentGender = value, 80, profile.GenderIsPublic, value => profile.GenderIsPublic = value);
@@ -721,9 +721,11 @@ public sealed partial class MainWindow : Window
         creationDialogOpen = isOpen;
 
         ImGui.BeginChild("arr-create-scroll", new Vector2(720, 535), true);
-        DrawDraftPublicText("Nombre de aventurero", creationName, value => creationName = value, 80, creationDraft.NameIsPublic, value => creationDraft.NameIsPublic = value);
+        ImGui.TextDisabled(T("* Obligatorio"));
+        ImGui.TextUnformatted($"{T("Nombre de aventurero")} * · {T("Público")}");
+        DrawDraftText("##create-name", creationName, value => creationName = value, 80);
         DrawDraftPublicText("Raza aparente", creationDraft.RaceApparent, value => creationDraft.RaceApparent = value, 80, creationDraft.RaceIsPublic, value => creationDraft.RaceIsPublic = value);
-        DrawDraftPublicText("Clase", creationClass, value => creationClass = value, 64, creationDraft.ClassIsPublic, value => creationDraft.ClassIsPublic = value);
+        DrawDraftPublicText("Clase", creationClass, value => creationClass = value, 64, creationDraft.ClassIsPublic, value => creationDraft.ClassIsPublic = value, required: true);
         DrawDraftMultiline("Trasfondo", creationDraft.Background, value => creationDraft.Background = value, 2000, 100);
         DrawDraftPublicText("Género aparente", creationDraft.ApparentGender, value => creationDraft.ApparentGender = value, 80, creationDraft.GenderIsPublic, value => creationDraft.GenderIsPublic = value);
         DrawDraftPublicText("Orientación sexual", creationDraft.SexualOrientation, value => creationDraft.SexualOrientation = value, 80, creationDraft.OrientationIsPublic, value => creationDraft.OrientationIsPublic = value);
@@ -732,10 +734,10 @@ public sealed partial class MainWindow : Window
         ImGui.Separator();
         DrawCreationAttributes();
         ImGui.Separator();
-        ImGui.Text(Localization.Format(configuration.Language, "Habilidades competentes: {0}/3", creationSkills.Count));
+        ImGui.Text(Localization.Format(configuration.Language, "Habilidades competentes: {0}/3", creationSkills.Count) + " *");
         DrawCreationSkillChoices();
         ImGui.Separator();
-        ImGui.Text(Localization.Format(configuration.Language, "Salvaciones competentes: {0}/2", creationSaves.Count));
+        ImGui.Text(Localization.Format(configuration.Language, "Salvaciones competentes: {0}/2", creationSaves.Count) + " *");
         DrawCreationSaveChoices();
         ImGui.EndChild();
 
@@ -769,7 +771,7 @@ public sealed partial class MainWindow : Window
     private void DrawDraftAgeAndAlignment()
     {
         var age = creationDraft.ApparentAge;
-        ImGui.Text(L("Edad aparente (mínimo 18)"));
+        ImGui.Text(L("Edad aparente (mínimo 18)") + " *");
         ImGui.SetNextItemWidth(140);
         if (ImGui.InputInt(L("##create-apparent-age"), ref age))
             creationDraft.ApparentAge = Math.Max(18, age);
@@ -780,9 +782,9 @@ public sealed partial class MainWindow : Window
         DrawAlignmentChoices(creationDraft);
     }
 
-    private void DrawDraftPublicText(string label, string value, Action<string> assign, int maxLength, bool isPublic, Action<bool> setPublic)
+    private void DrawDraftPublicText(string label, string value, Action<string> assign, int maxLength, bool isPublic, Action<bool> setPublic, bool required = false)
     {
-        ImGui.Text(T(label));
+        ImGui.TextUnformatted(T(label) + (required ? " *" : ""));
         ImGui.SetNextItemWidth(Math.Max(100, ImGui.GetContentRegionAvail().X - 90));
         if (ImGui.InputText($"##create-{label}", ref value, maxLength))
             assign(value);
@@ -820,7 +822,8 @@ public sealed partial class MainWindow : Window
     private void DrawCreationAttributes()
     {
         ImGui.TextColored(CreationPointsRemaining() == 0 ? new Vector4(0.35f, 0.9f, 0.58f, 1f) : AccentColor, Localization.Format(configuration.Language, "Puntos restantes: {0}/15", CreationPointsRemaining()));
-        ImGui.Text(L("Características · máximo 15 al crear"));
+        ImGui.TextUnformatted(T("Características") + " * · 8–15");
+        ImGui.TextWrapped(T("Bajar de 10 devuelve 1 punto por nivel. Subir hasta 13 cuesta 1 por nivel y subir a 14 o 15 cuesta 2."));
         if (!ImGui.BeginTable("arr-create-attributes", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.SizingStretchProp))
             return;
         ImGui.TableSetupColumn(L("Característica"), ImGuiTableColumnFlags.WidthFixed, 125);
@@ -840,16 +843,17 @@ public sealed partial class MainWindow : Window
             ImGui.PushID($"create-{attribute.Abbreviation}");
             ImGui.TableNextColumn();
             var modifier = GetAttributeModifier(value);
-            ImGui.TextColored(modifier > 0 ? new Vector4(.35f, .9f, .58f, 1) : ImGui.GetStyle().Colors[(int)ImGuiCol.Text], FormatModifier(modifier));
+            ImGui.TextColored(modifier < 0 ? new Vector4(.98f, .43f, .48f, 1) :
+                modifier > 0 ? new Vector4(.35f, .9f, .58f, 1) : ImGui.GetStyle().Colors[(int)ImGuiCol.Text], FormatModifier(modifier));
             ImGui.TableNextColumn();
-            ImGui.BeginDisabled(value <= 10);
+            ImGui.BeginDisabled(value <= 8);
             if (ImGui.Button(L("-"), new Vector2(-1, 0)))
                 attribute.SetValue(creationDraft, value - 1);
             ImGui.EndDisabled();
             ImGui.TableNextColumn();
             var adjusted = value;
             ImGui.SetNextItemWidth(-1);
-            if (ImGui.SliderInt("##score", ref adjusted, 10, 15, "%d", ImGuiSliderFlags.NoInput) && remaining + cost - AbilityPointCost(adjusted) >= 0)
+            if (ImGui.SliderInt("##score", ref adjusted, 8, 15, "%d", ImGuiSliderFlags.NoInput) && remaining + cost - AbilityPointCost(adjusted) >= 0)
                 attribute.SetValue(creationDraft, adjusted);
             ImGui.TableNextColumn();
             var nextCost = value < 15 ? AbilityPointCost(value + 1) - cost : int.MaxValue;
@@ -915,7 +919,6 @@ public sealed partial class MainWindow : Window
 
     private static int AbilityPointCost(int value) => value switch
     {
-        <= 10 => 0,
         <= 13 => value - 10,
         14 => 5,
         _ => 7,

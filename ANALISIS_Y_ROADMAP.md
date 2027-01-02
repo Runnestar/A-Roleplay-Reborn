@@ -457,7 +457,7 @@ El cliente muestra el código personal, las solicitudes entrantes y salientes, l
 ## Actualización de administración, interacción y fichas públicas
 
 - Panel local en un puerto HTTPS separado con certificado de operador. El panel permite buscar cuentas y fichas, editar nombre, clase y edad, banear, cerrar sesiones y eliminar. El monitor mantiene resultados y tiempos en memoria durante un minuto, con un límite de 4096 registros.
-- Emparejar ARR desde el menú contextual de un jugador visible. El destinatario puede aceptar, aceptar por 24 horas, rechazar o bloquear. El nombre aparece en la notificación si se ha marcado como público.
+- Emparejar ARR desde el menú contextual de un jugador visible. El destinatario puede aceptar, aceptar por 24 horas, rechazar o bloquear. El nombre de rol siempre aparece en la notificación cuando hay una ficha activa.
 - Consultar ficha ARR muestra los campos publicados a jugadores con presencia recíproca, incluso sin emparejamiento. Los bloqueos y pausas impiden la consulta. Publicar retrato crea una copia independiente de 192 × 240. Para quitar la copia compartida se usa Retirar retrato público.
 - Pendiente de validación dentro de FFXIV con dos clientes. Comprobar menú sobre nombre y personaje, notificaciones, permisos por campo, recorte de retrato y retirada, pausa, bloqueo y cambio de instancia.
 
@@ -468,3 +468,9 @@ El cliente muestra el código personal, las solicitudes entrantes y salientes, l
 - Verificación local con checks/Connection.csproj en Windows y checks/Events.csproj en el servidor. Usan cuentas de prueba nuevas en la API local.
 - Pendiente en juego con dos clientes: interrumpir la red durante una edición, modificar la misma ficha desde administración, reconectar y probar ambas opciones. Verificar una sola entrega de tiradas y cambios, la salida de grupo y la separación entre instancias de igual territorio.
 - Siguientes etapas: IPC para integraciones, revisión de privacidad y requisitos de Dalamud, integración remota, producción y distribución.
+
+## Creación y visibilidad de fichas · beta 0.2.0.3
+
+- El nombre de rol es público también en las fichas anteriores. Se mantienen los requisitos de presencia, pausa y bloqueo de cada consulta. La visibilidad del resto de los campos opcionales se configura por separado.
+- Las características parten de 10 con 15 puntos disponibles. Cada paso hasta 8 devuelve un punto. Hasta 13 cada aumento cuesta uno, y pasar a 14 y a 15 cuesta dos por paso. Se debe agotar el presupuesto.
+- Pendiente para una próxima milestone de localización de fichas: permitir que el autor guarde y edite versiones independientes del trasfondo y de la descripción pública por idioma. Mostrar la versión disponible en el idioma del lector o el texto original si falta traducción, sin publicar el trasfondo privado.
