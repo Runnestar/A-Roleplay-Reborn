@@ -37,7 +37,6 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly WindowSystem windowSystem = new("A_Roleplay_Reborn");
     private readonly FileDialogManager fileDialogManager = new();
-    private readonly SyncService syncService = new();
     private readonly PluginConfiguration configuration;
     private readonly MainWindow mainWindow;
     private readonly RollWidgetWindow rollWidget;
@@ -54,7 +53,7 @@ public sealed class Plugin : IDalamudPlugin
         var requireFirstProfile = storedConfiguration is null || storedConfiguration.Profiles is null || storedConfiguration.Profiles.Count == 0;
         configuration = storedConfiguration ?? new PluginConfiguration();
         configuration.InitializeProfiles();
-        mainWindow = new MainWindow(configuration, SaveConfiguration, syncService, ObjectTable, ChatGui, fileDialogManager, TextureProvider, requireFirstProfile);
+        mainWindow = new MainWindow(configuration, SaveConfiguration, ObjectTable, ChatGui, fileDialogManager, TextureProvider, requireFirstProfile);
         mainWindow.LocalServer = new LocalServerConnection(PluginInterface.GetPluginConfigDirectory());
         rollWidget = new RollWidgetWindow(mainWindow, configuration, mainWindow.DiceMenuIcon, SaveConfiguration);
         welcomeWindow = new WelcomeWindow(configuration, () =>
@@ -91,7 +90,7 @@ public sealed class Plugin : IDalamudPlugin
         windowSystem.RemoveAllWindows();
         mainWindow.DisposeAudio();
         mainWindow.LocalServer?.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        syncService.Dispose();
+
     }
 
     private void HandleCommand(string args)
@@ -171,10 +170,13 @@ public sealed class Plugin : IDalamudPlugin
             hotkeyWasDown = hotkeyDown;
             mainWindow.UpdateLoginAssignment();
             mainWindow.UpdateServer();
-            var player = ObjectTable.LocalPlayer;
-            mainWindow.LocalServer?.UpdatePresence(player?.EntityId ?? 0, ClientState.TerritoryType,
+            if (mainWindow.LocalServer is { PresenceDue: true })
+            {
+                var player = ObjectTable.LocalPlayer;
+                mainWindow.LocalServer.UpdatePresence(player?.EntityId ?? 0, ClientState.TerritoryType,
                 player?.CurrentWorld.RowId ?? 0, ObjectTable.OfType<Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter>().Select(p => p.EntityId).Take(512).ToArray(),
                 configuration.AutoPairParty, configuration.AutoPairParty ? PartyList.Select(p => p.EntityId).ToArray() : []);
+            }
             ApplyLavenderTheme(configuration);
             try
             {
@@ -195,7 +197,7 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     private void SaveConfiguration(PluginConfiguration configuration)
-        => PluginInterface.SavePluginConfig(configuration);
+        => PluginInterface.SavePluginConfig(configuration.ForStorage());
 
     private static void ApplyLavenderTheme(PluginConfiguration configuration)
     {

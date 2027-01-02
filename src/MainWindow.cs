@@ -13,7 +13,7 @@ using NAudio.Wave;
 
 namespace A_Roleplay_Reborn;
 
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
     private enum Section { CharacterSheet, Rolls, RollHistory, Characters, Synchronization, Settings }
 
@@ -55,7 +55,6 @@ public sealed class MainWindow : Window
 
     private readonly PluginConfiguration configuration;
     private readonly Action<PluginConfiguration> saveConfiguration;
-    private readonly SyncService syncService;
     private readonly IObjectTable objectTable;
     private readonly IChatGui chatGui;
     private readonly FileDialogManager fileDialogManager;
@@ -66,10 +65,8 @@ public sealed class MainWindow : Window
     private AudioFileReader? rollSoundReader;
     private WaveOutEvent? rollSoundOutput;
     private readonly double[] menuHoverStarted = new double[6];
-    private readonly ConcurrentQueue<SharedRoll> incomingRolls = new();
     private readonly List<(SharedRoll Roll, bool IsMine)> rollHistory = [];
-    private readonly ConcurrentQueue<SharedRoll> pendingRollPresentations = new();
-    private readonly ConcurrentQueue<string> incomingProfileChanges = new();
+    private readonly ConcurrentQueue<(SharedRoll Roll, bool Mine)> pendingRollPresentations = new();
     private Section activeSection = Section.Rolls;
     private string characterName;
     private string currentGameCharacterKey = string.Empty;
@@ -84,8 +81,6 @@ public sealed class MainWindow : Window
     private double rollAnimationStart;
     private string? profileNotice;
     private double profileNoticeUntil;
-    private bool profileAnnouncementPending;
-    private double profileAnnouncementDue;
     private CharacterProfile creationDraft = new();
     private readonly HashSet<string> creationSkills = new(StringComparer.Ordinal);
     private readonly HashSet<string> creationSaves = new(StringComparer.Ordinal);
@@ -111,12 +106,11 @@ public sealed class MainWindow : Window
         return T(source[..marker]) + source[marker..];
     }
 
-    public MainWindow(PluginConfiguration configuration, Action<PluginConfiguration> saveConfiguration, SyncService syncService, IObjectTable objectTable, IChatGui chatGui, FileDialogManager fileDialogManager, ITextureProvider textureProvider, bool requireFirstProfile = false)
+    public MainWindow(PluginConfiguration configuration, Action<PluginConfiguration> saveConfiguration, IObjectTable objectTable, IChatGui chatGui, FileDialogManager fileDialogManager, ITextureProvider textureProvider, bool requireFirstProfile = false)
         : base("A Roleplay Reborn###ARRMainWindow", ImGuiWindowFlags.NoTitleBar)
     {
         this.configuration = configuration;
         this.saveConfiguration = saveConfiguration;
-        this.syncService = syncService;
         this.objectTable = objectTable;
         this.chatGui = chatGui;
         this.fileDialogManager = fileDialogManager;
@@ -136,9 +130,6 @@ public sealed class MainWindow : Window
             .ToArray();
         trashIcon = textureProvider.GetFromManifestResource(typeof(MainWindow).Assembly, "A_Roleplay_Reborn.Assets.MenuIcons.07_papelera.png");
         characterName = configuration.ActiveProfile.Name;
-        syncService.RollReceived += OnRollReceived;
-        syncService.ProfileChanged += OnProfileChanged;
-        syncService.PeerConnected += OnPeerConnected;
 
         Size = new Vector2(880, 720);
         SizeCondition = ImGuiCond.FirstUseEver;
@@ -150,28 +141,19 @@ public sealed class MainWindow : Window
 
     public override void Draw()
     {
-        while (incomingProfileChanges.TryDequeue(out var changedName))
-        {
-            profileNotice = Localization.Format(configuration.Language, "Otro jugador ahora interpreta a {0}.", changedName);
-            profileNoticeUntil = ImGui.GetTime() + 8;
-        }
-
         while (pendingRollPresentations.TryDequeue(out var received))
-            ShowRoll(received, isMine: false);
-
-        if (profileAnnouncementPending && ImGui.GetTime() >= profileAnnouncementDue)
-        {
-            profileAnnouncementPending = false;
-            AnnounceActiveProfile();
-        }
-
+            ShowRoll(received.Roll, received.Mine);
         DrawTopTabs();
+        if (failedImport != Guid.Empty && failedImport == configuration.ActiveProfileId)
+            ImGui.TextWrapped(T("Esta ficha local no cumple las reglas del servidor. Crea otra ficha para tirar."));
         if (profileNotice is not null && ImGui.GetTime() < profileNoticeUntil)
             ImGui.TextColored(AccentColor, profileNotice);
         ImGui.Separator();
 
         ImGui.BeginChild("arr-main-page", Vector2.Zero, false);
-        switch (activeSection)
+        if (LoadingSheet && activeSection is Section.CharacterSheet or Section.Rolls or Section.Characters)
+            ImGui.TextWrapped(T("Espera a que el servidor confirme la ficha."));
+        else switch (activeSection)
         {
             case Section.Rolls:
                 DrawRolls();
@@ -200,6 +182,7 @@ public sealed class MainWindow : Window
 
     public void OpenRolls()
     {
+        refreshRequested = true;
         activeSection = Section.Rolls;
         IsOpen = true;
     }
@@ -216,7 +199,7 @@ public sealed class MainWindow : Window
             && string.Equals(candidate.Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase));
         if (profile is null)
             return false;
-        SetActiveProfile(profile.Id, announce: true);
+        SetActiveProfile(profile.Id);
         activeSection = Section.CharacterSheet;
         IsOpen = true;
         return true;
@@ -232,7 +215,7 @@ public sealed class MainWindow : Window
             || string.Equals(item.Abbreviation, query, StringComparison.OrdinalIgnoreCase));
         if (attribute is not null)
         {
-            Roll($"{T("Característica")} · {T(attribute.Name)}", attribute.GetValue(configuration.ActiveProfile), 0);
+            Roll(attribute.Abbreviation);
             return true;
         }
         AttributeDefinition? save = null;
@@ -246,8 +229,7 @@ public sealed class MainWindow : Window
                 || string.Equals(item.Abbreviation, saveName, StringComparison.OrdinalIgnoreCase));
             if (save is not null)
             {
-                var rank = GetRank(configuration.ActiveProfile, $"save:{save.Abbreviation}");
-                Roll($"{T("Salvación")} · {T(save.Name)}", save.GetValue(configuration.ActiveProfile), rank);
+                Roll($"save:{save.Abbreviation}");
                 return true;
             }
             return false;
@@ -257,8 +239,7 @@ public sealed class MainWindow : Window
             || string.Equals(item.Id, query, StringComparison.OrdinalIgnoreCase));
         if (skill is null)
             return false;
-        var skillRank = GetRank(configuration.ActiveProfile, skill.Id);
-        Roll($"{T("Habilidad")} · {T(skill.Name)}", GetAttributeValue(configuration.ActiveProfile, skill.Attribute), skillRank);
+        Roll(skill.Id);
         return true;
     }
 
@@ -266,7 +247,7 @@ public sealed class MainWindow : Window
     {
         var attribute = Attributes.FirstOrDefault(item => item.Abbreviation == abbreviation);
         if (attribute is not null)
-            Roll($"{T("Característica")} · {T(attribute.Name)}", attribute.GetValue(configuration.ActiveProfile), 0);
+            Roll(attribute.Abbreviation);
     }
 
     public void RollSavingThrow(string abbreviation)
@@ -274,8 +255,7 @@ public sealed class MainWindow : Window
         var attribute = Attributes.FirstOrDefault(item => item.Abbreviation == abbreviation);
         if (attribute is null)
             return;
-        var rank = GetRank(configuration.ActiveProfile, $"save:{attribute.Abbreviation}");
-        Roll($"{T("Salvación")} · {T(attribute.Name)}", attribute.GetValue(configuration.ActiveProfile), rank);
+        Roll($"save:{attribute.Abbreviation}");
     }
 
     public void RollSkillById(string id)
@@ -283,19 +263,12 @@ public sealed class MainWindow : Window
         var skill = Skills.FirstOrDefault(item => item.Id == id);
         if (skill is null)
             return;
-        var rank = GetRank(configuration.ActiveProfile, skill.Id);
-        Roll($"{T("Habilidad")} · {T(skill.Name)}", GetAttributeValue(configuration.ActiveProfile, skill.Attribute), rank);
+        Roll(skill.Id);
     }
 
     public void UpdateLoginAssignment()
     {
         RefreshGameCharacterAssignment();
-        while (incomingRolls.TryDequeue(out var received))
-        {
-            PrintRollToChat(received, isMine: false);
-            if (IsOpen)
-                pendingRollPresentations.Enqueue(received);
-        }
     }
 
     private void DrawTopTabs()
@@ -373,7 +346,10 @@ public sealed class MainWindow : Window
             ImGui.SetCursorScreenPos(itemMax);
         }
         if (clicked)
+        {
+            if (section is Section.CharacterSheet or Section.Rolls or Section.Characters) refreshRequested = true;
             activeSection = section;
+        }
         if (hovered)
         {
             if (menuHoverStarted[index] <= 0)
@@ -426,8 +402,7 @@ public sealed class MainWindow : Window
         ImGui.BeginDisabled(profile.Level <= 1 || profile.LevelUps.Count == 0);
         if (ImGui.Button(L("Volver al nivel anterior"), new Vector2(195, 30)))
         {
-            if (profile.UndoLastLevelUp())
-                saveConfiguration(configuration);
+            ChangeLevel(profile, null);
         }
         ImGui.EndDisabled();
 
@@ -453,7 +428,7 @@ public sealed class MainWindow : Window
         ImGui.TableSetupColumn(L("Retrato"), ImGuiTableColumnFlags.WidthFixed, profile.PortraitSize + 8);
         ImGui.TableNextRow();
         ImGui.TableNextColumn();
-        DrawPublicTextField("Nombre", profile.Name, value => { profile.Name = value; characterName = value; ScheduleProfileAnnouncement(); }, 80, profile.NameIsPublic, value => profile.NameIsPublic = value);
+        DrawPublicTextField("Nombre", profile.Name, value => { profile.Name = value; characterName = value; }, 80, profile.NameIsPublic, value => profile.NameIsPublic = value);
         DrawPublicTextField("Raza aparente", profile.RaceApparent, value => profile.RaceApparent = value, 80, profile.RaceIsPublic, value => profile.RaceIsPublic = value);
         DrawPublicTextField("Clase", profile.ClassName, value => profile.ClassName = value, 64, profile.ClassIsPublic, value => profile.ClassIsPublic = value);
         DrawPublicTextField("Género aparente", profile.ApparentGender, value => profile.ApparentGender = value, 80, profile.GenderIsPublic, value => profile.GenderIsPublic = value);
@@ -638,7 +613,8 @@ public sealed class MainWindow : Window
 
         var profile = configuration.ActiveProfile;
         var newLevel = profile.Level + 1;
-        ImGui.TextWrapped(Localization.Format(configuration.Language, "Al llegar al nivel {0}, elige una característica para aumentar en +1 y una habilidad nueva para ganar competencia.", newLevel));
+        if (newLevel > 16) ImGui.TextWrapped(T("Todas las habilidades tienen competencia."));
+        else ImGui.TextWrapped(Localization.Format(configuration.Language, "Al llegar al nivel {0}, elige una característica para aumentar en +1 y una habilidad nueva para ganar competencia.", newLevel));
         ImGui.Text(L("Característica +1"));
         foreach (var attribute in Attributes.Where(attribute => attribute.GetValue(profile) < 20))
         {
@@ -647,14 +623,17 @@ public sealed class MainWindow : Window
         }
 
         ImGui.Separator();
-        ImGui.Text(L("Nueva competencia (habilidad)"));
-        ImGui.BeginChild("arr-levelup-skills", new Vector2(510, 155), true);
-        foreach (var choice in GetAvailableProficiencyChoices(profile))
+        if (newLevel <= 16)
         {
-            if (ImGui.Selectable(choice.Label, levelUpSkillId == choice.Id))
-                levelUpSkillId = choice.Id;
+            ImGui.Text(L("Nueva competencia (habilidad)"));
+            ImGui.BeginChild("arr-levelup-skills", new Vector2(510, 155), true);
+            foreach (var choice in GetAvailableProficiencyChoices(profile))
+            {
+                if (ImGui.Selectable(choice.Label, levelUpSkillId == choice.Id))
+                    levelUpSkillId = choice.Id;
+            }
+            ImGui.EndChild();
         }
-        ImGui.EndChild();
 
         var canChooseMastery = newLevel is 5 or 10 or 15 or 20;
         if (canChooseMastery)
@@ -676,13 +655,12 @@ public sealed class MainWindow : Window
         }
 
         var validAttribute = Attributes.Any(attribute => attribute.Abbreviation == levelUpAttribute && attribute.GetValue(profile) < 20);
-        var validSkill = GetAvailableProficiencyChoices(profile).Any(choice => choice.Id == levelUpSkillId);
+        var validSkill = profile.Level >= 16 || GetAvailableProficiencyChoices(profile).Any(choice => choice.Id == levelUpSkillId);
         var validMastery = !canChooseMastery || string.IsNullOrEmpty(levelUpMasterySkillId) || GetMasteryChoices(profile, levelUpSkillId).Any(skill => skill.Id == levelUpMasterySkillId);
         ImGui.BeginDisabled(!validAttribute || !validSkill || !validMastery);
         if (ImGui.Button(L("Confirmar subida"), new Vector2(175, 34)))
         {
-            profile.ApplyLevelUp(levelUpAttribute, levelUpSkillId, canChooseMastery && !string.IsNullOrEmpty(levelUpMasterySkillId) ? levelUpMasterySkillId : null);
-            saveConfiguration(configuration);
+            ChangeLevel(profile, new(levelUpAttribute, levelUpSkillId, canChooseMastery ? levelUpMasterySkillId : null));
             levelUpDialogOpen = false;
         }
         ImGui.EndDisabled();
@@ -756,10 +734,7 @@ public sealed class MainWindow : Window
                 creationDraft.ProficiencyRanks[skillId] = 1;
             foreach (var saveId in creationSaves)
                 creationDraft.ProficiencyRanks[saveId] = 1;
-            configuration.Profiles.Add(creationDraft);
-            SetActiveProfile(creationDraft.Id, announce: true);
-            saveConfiguration(configuration);
-            creationDialogOpen = false;
+            if (StartCreation(creationDraft)) creationDialogOpen = false;
         }
         ImGui.EndDisabled();
         ImGui.SameLine();
@@ -1016,7 +991,7 @@ public sealed class MainWindow : Window
                     ImGui.PushID($"roll-attribute-{attribute.Abbreviation}");
                     ImGui.Text($"{T(attribute.Name)} · {attribute.GetValue(profile)} ({FormatModifier(GetAttributeModifier(attribute.GetValue(profile)))})");
                     if (ImGui.Button(RollButtonLabel(), new Vector2(-1, 30)))
-                        Roll($"{T("Característica")} · {T(attribute.Name)}", attribute.GetValue(profile), 0);
+                        Roll(attribute.Abbreviation);
                     ImGui.PopID();
                 }
             }
@@ -1030,7 +1005,7 @@ public sealed class MainWindow : Window
                     var totalModifier = GetAttributeModifier(attribute.GetValue(profile)) + rank * profile.ProficiencyBonus;
                     ImGui.Text($"{T(attribute.Name)} · {RankLabel(rank)} · {FormatModifier(totalModifier)}");
                     if (ImGui.Button(RollButtonLabel(), new Vector2(-1, 30)))
-                        Roll($"{T("Salvación")} · {T(attribute.Name)}", attribute.GetValue(profile), rank);
+                        Roll($"save:{attribute.Abbreviation}");
                     ImGui.PopID();
                 }
             }
@@ -1060,7 +1035,7 @@ public sealed class MainWindow : Window
                     ImGui.TableNextColumn();
                     ImGui.PushID(skill.Id);
                     if (ImGui.Button(RollButtonLabel(), new Vector2(-1, 30)))
-                        Roll($"{T("Habilidad")} · {T(skill.Name)}", GetAttributeValue(profile, skill.Attribute), rank);
+                        Roll(skill.Id);
                     ImGui.PopID();
                 }
                 ImGui.EndTable();
@@ -1125,7 +1100,7 @@ public sealed class MainWindow : Window
             }
             ImGui.BeginDisabled(string.IsNullOrWhiteSpace(customDiceTitle));
             if (ImGui.Button(CustomRollButtonLabel(), new Vector2(220, 30)))
-                Roll(Localization.Format(configuration.Language, "Dado personalizado · {0}", customDiceTitle.Trim()), null, 0, customDiceFaces);
+                Roll("custom", customDiceFaces, customDiceTitle.Trim());
             ImGui.EndDisabled();
         }
 
@@ -1299,7 +1274,7 @@ public sealed class MainWindow : Window
         {
             if (profile.IsArchived)
                 profile.IsArchived = false;
-            SetActiveProfile(profile.Id, announce: true);
+            SetActiveProfile(profile.Id);
             activeSection = Section.CharacterSheet;
         }
     }
@@ -1363,7 +1338,7 @@ public sealed class MainWindow : Window
         return hovered;
     }
 
-    private void DeleteProfile(CharacterProfile profile)
+    private void RemoveLocalProfile(CharacterProfile profile)
     {
         configuration.Profiles.Remove(profile);
         foreach (var key in configuration.CharacterAssignments.Where(pair => pair.Value == profile.Id).Select(pair => pair.Key).ToArray())
@@ -1381,7 +1356,7 @@ public sealed class MainWindow : Window
                 configuration.Profiles.Add(replacement);
             }
             replacement.IsArchived = false;
-            SetActiveProfile(replacement.Id, announce: true);
+            SetActiveProfile(replacement.Id);
         }
         else
         {
@@ -1461,63 +1436,6 @@ public sealed class MainWindow : Window
         }
     }
 
-    private Task<LocalServerConnection.Stored>? profileRequest;
-    private LocalServerConnection.Stored? storedProfile;
-    private Guid syncTarget;
-    private LocalServerConnection.Fields? submitted;
-    private long nextSync;
-
-    internal LocalServerConnection? LocalServer { get; set; }
-    internal void UpdateServer()
-    {
-        if (LocalServer is not { } server) return;
-        server.Connect();
-        var profile = configuration.Profiles.FirstOrDefault(p => p.Id == configuration.ActiveProfileId && !p.IsArchived);
-        if (profile == null) return;
-        var now = Environment.TickCount64;
-        if (profileRequest is { } pending)
-        {
-            if (!pending.IsCompleted) return;
-            profileRequest = null;
-            if (pending.IsCompletedSuccessfully)
-            {
-                storedProfile = pending.Result;
-                if (profile.Id == syncTarget && submitted == LocalServerConnection.Fields.From(profile))
-                {
-                    profile.Name = characterName = storedProfile.Name;
-                    profile.ClassName = storedProfile.ClassName;
-                    profile.ApparentAge = storedProfile.ApparentAge;
-                    storedProfile.Details?.Apply(profile);
-                    if (submitted != storedProfile.Values) saveConfiguration(configuration);
-                }
-            }
-            else
-            {
-                var error = pending.Exception?.GetBaseException() as System.Net.Http.HttpRequestException;
-                Plugin.Log.Warning(pending.Exception!, "Could not synchronize the active ARR profile.");
-                if (error?.StatusCode == System.Net.HttpStatusCode.Conflict) storedProfile = null;
-                nextSync = now + 15000;
-            }
-        }
-        if (syncTarget != profile.Id)
-        {
-            syncTarget = profile.Id;
-            storedProfile = null;
-            submitted = null;
-            nextSync = 0;
-        }
-        if (!server.Connected || profile.Level != 1) return;
-        var fields = LocalServerConnection.Fields.From(profile);
-        if (submitted != fields)
-        {
-            submitted = fields;
-            nextSync = now + 700;
-        }
-        if (now < nextSync || storedProfile?.Values == fields) return;
-        profileRequest = storedProfile is null ? server.LoadOrCreate(profile)
-            : server.UpdateProfile(profile.Id, storedProfile.Revision, fields);
-    }
-
     private readonly PairingPanel pairingPanel = new();
 
     private void DrawSynchronization()
@@ -1537,52 +1455,6 @@ public sealed class MainWindow : Window
             if (server.Connected) pairingPanel.Draw(server, L);
 
         }
-        if (ImGui.CollapsingHeader(L("Sala temporal de tiradas"), ImGuiTreeNodeFlags.DefaultOpen))
-            DrawSyncControls();
-    }
-
-    private void DrawSyncControls()
-    {
-        ImGui.Text(L("Sala temporal de tiradas"));
-        ImGui.Text(Localization.Format(configuration.Language, "Estado: {0}", TranslateSyncStatus(syncService.Status)));
-        if (syncService.IsHosting)
-            ImGui.Text(Localization.Format(configuration.Language, "Participantes conectados: {0}", syncService.PeerCount));
-        ImGui.TextDisabled(L("TCP en red local. En el mismo PC, conecta con 127.0.0.1. No envía datos a los servidores de FFXIV."));
-
-        if (!syncService.IsConnected)
-        {
-            var port = configuration.SyncPort;
-            ImGui.SetNextItemWidth(100);
-            if (ImGui.InputInt(L("Puerto"), ref port))
-                configuration.SyncPort = Math.Clamp(port, 1024, 65535);
-            ImGui.SameLine();
-            if (ImGui.Button(L("Alojar sala"), new Vector2(130, 32)))
-            {
-                try
-                {
-                    syncService.StartHost(configuration.SyncPort);
-                    saveConfiguration(configuration);
-                }
-                catch (Exception ex) { Plugin.Log.Error(ex, "Could not host a roleplay sync session."); }
-            }
-
-            var host = configuration.SyncHost;
-            ImGui.SetNextItemWidth(220);
-            if (ImGui.InputText(L("IP o nombre del anfitrión"), ref host, 128))
-                configuration.SyncHost = host;
-            ImGui.SameLine();
-            if (ImGui.Button(L("Conectar"), new Vector2(130, 32)))
-            {
-                saveConfiguration(configuration);
-                _ = ConnectToHostAsync(configuration.SyncHost, configuration.SyncPort);
-            }
-        }
-        else if (ImGui.Button(T(syncService.IsHosting ? "Cerrar sala" : "Desconectar"), new Vector2(140, 32)))
-        {
-            syncService.Disconnect();
-        }
-
-        ImGui.TextDisabled(L("La sala no cifra ni autentica participantes; úsala con gente de confianza en una red controlada."));
     }
 
     private void DrawRankButton(CharacterProfile profile, string key)
@@ -1591,39 +1463,6 @@ public sealed class MainWindow : Window
         var label = T(RankSourceLabel(rank));
         var color = rank == 2 ? AccentColor : rank == 1 ? new Vector4(0.35f, 0.9f, 0.58f, 1f) : ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled];
         ImGui.TextColored(color, label);
-    }
-
-    private void Roll(string label, int? attributeScore, int proficiencyRank, int diceFaces = 20)
-    {
-        var mode = CurrentRollMode();
-        var dieOne = Random.Shared.Next(1, diceFaces + 1);
-        var dieTwo = mode == 0 ? 0 : Random.Shared.Next(1, diceFaces + 1);
-        var result = mode switch
-        {
-            1 => Math.Max(dieOne, dieTwo),
-            2 => Math.Min(dieOne, dieTwo),
-            _ => dieOne,
-        };
-        var profile = configuration.ActiveProfile;
-        var proficiencyModifier = proficiencyRank * profile.ProficiencyBonus;
-        var roll = new SharedRoll(
-            string.IsNullOrWhiteSpace(profile.Name) ? "Personaje" : profile.Name,
-            label,
-            diceFaces,
-            dieOne,
-            dieTwo,
-            result,
-            mode,
-            attributeScore is { } score ? GetAttributeModifier(score) : 0,
-            proficiencyRank,
-            profile.ProficiencyBonus,
-            proficiencyModifier,
-            manualModifier,
-            manualReason.Trim(),
-            DateTimeOffset.UtcNow);
-        ShowRoll(roll, isMine: true);
-        PrintRollToChat(roll, isMine: true);
-        syncService.Send(roll);
     }
 
     private void ShowRoll(SharedRoll roll, bool isMine)
@@ -1781,15 +1620,6 @@ public sealed class MainWindow : Window
         return label;
     }
 
-    private string TranslateSyncStatus(string status)
-    {
-        if (status.StartsWith("Sala abierta en el puerto ", StringComparison.Ordinal))
-            return Localization.Format(configuration.Language, "Sala abierta en el puerto {0}", status["Sala abierta en el puerto ".Length..]);
-        if (status.StartsWith("Conectado a ", StringComparison.Ordinal))
-            return Localization.Format(configuration.Language, "Conectado a {0}", status["Conectado a ".Length..]);
-        return T(status);
-    }
-
     private static string DescribeDiceForChat(SharedRoll roll) => roll.Mode switch
     {
         1 => $"d{roll.DiceFaces} {roll.Result} (ventaja: {roll.DieOne}, {roll.DieTwo})",
@@ -1831,16 +1661,6 @@ public sealed class MainWindow : Window
         2 => "Dado personalizado con desventaja",
         _ => "Lanzar dado personalizado",
     });
-
-    private async Task ConnectToHostAsync(string host, int port)
-    {
-        try
-        {
-            await syncService.ConnectAsync(host, port);
-            syncService.SendProfileChange(configuration.ActiveProfile.Name);
-        }
-        catch (Exception ex) { Plugin.Log.Warning($"ARR sync connect failed: {ex.Message}"); }
-    }
 
     private void RefreshGameCharacterAssignment()
     {
@@ -1884,7 +1704,7 @@ public sealed class MainWindow : Window
         }
 
         if (configuration.Profiles.Any(profile => profile.Id == assignedId && !profile.IsArchived) && configuration.ActiveProfileId != assignedId)
-            SetActiveProfile(assignedId, announce: true);
+            SetActiveProfile(assignedId);
     }
 
     private static string FormatGameCharacter(IPlayerCharacter player)
@@ -1894,34 +1714,20 @@ public sealed class MainWindow : Window
         return $"{name}@{world}";
     }
 
-    private void SetActiveProfile(Guid profileId, bool announce)
+    private void SetActiveProfile(Guid profileId)
     {
         if (configuration.Profiles.All(profile => profile.Id != profileId || profile.IsArchived))
             return;
-        var changed = configuration.ActiveProfileId != profileId;
+        if (selected == configuration.ActiveProfileId && confirmed.TryGetValue(selected, out var current) &&
+            current.Values != LocalServerConnection.Fields.From(configuration.ActiveProfile))
+        {
+            deferredSelection = profileId;
+            return;
+        }
         configuration.ActiveProfileId = profileId;
         characterName = configuration.ActiveProfile.Name;
         saveConfiguration(configuration);
-        if (changed && announce)
-            AnnounceActiveProfile();
     }
-
-    private void AnnounceActiveProfile()
-    {
-        syncService.SendProfileChange(configuration.ActiveProfile.Name);
-    }
-
-    private void ScheduleProfileAnnouncement()
-    {
-        profileAnnouncementPending = true;
-        profileAnnouncementDue = ImGui.GetTime() + 0.75;
-    }
-
-    private void OnRollReceived(SharedRoll roll) => incomingRolls.Enqueue(roll);
-
-    private void OnProfileChanged(string profileName) => incomingProfileChanges.Enqueue(profileName);
-
-    private void OnPeerConnected() => syncService.SendProfileChange(configuration.ActiveProfile.Name);
 
     private static int GetRank(CharacterProfile profile, string key)
         => profile.ProficiencyRanks.TryGetValue(key, out var rank) ? Math.Clamp(rank, 0, 2) : 0;

@@ -62,11 +62,11 @@ public sealed class WelcomeWindow : Window
             "Verwalte Bögen und ordne sie FFXIV-Charakteren zu.",
             "Gérez vos fiches et associez-les aux personnages FFXIV.");
         Guide("05 · Sincronización", "05 · Synchronization", "05 · 同期", "05 · Synchronisierung", "05 · Synchronisation",
-            "Comparte tiradas en una sala de red local con personas de confianza.",
-            "Share rolls in a local network room with trusted people.",
-            "信頼できる相手とローカルネットワークのルームでロールを共有します。",
-            "Teile Würfe in einem lokalen Netzwerkraum mit vertrauenswürdigen Personen.",
-            "Partagez vos jets dans un salon réseau local avec des personnes de confiance.");
+            "Comparte tiradas con tus pares presentes mediante ARR.",
+            "Share rolls with nearby paired players through ARR.",
+            "ARR で近くのペアとロールを共有します。",
+            "Teile Würfe über ARR mit anwesenden gekoppelten Personen.",
+            "Partagez vos jets avec les joueurs jumelés présents via ARR.");
         Guide("06 · Configuración", "06 · Settings", "06 · 設定", "06 · Einstellungen", "06 · Paramètres",
             "Ajusta el idioma, el color y el miniwidget de tiradas.",
             "Adjust the language, color and roll miniwidget.",
@@ -82,7 +82,7 @@ public sealed class WelcomeWindow : Window
         if (ImGui.Checkbox(Localization.Get(configuration.Language, "Emparejar automáticamente con mi grupo"), ref autoParty))
         {
             configuration.AutoPairParty = autoParty;
-            Plugin.PluginInterface.SavePluginConfig(configuration);
+            Plugin.PluginInterface.SavePluginConfig(configuration.ForStorage());
         }
         if (ImGui.Button(Translate("Crear ficha", "Create character sheet", "シートを作成", "Charakterbogen erstellen", "Créer une fiche"), new Vector2(210, 34)))
         {

@@ -11,9 +11,7 @@ public sealed class PluginConfiguration : IPluginConfiguration
 
     public float SidebarWidth { get; set; } = 190f;
 
-    public string SyncHost { get; set; } = "127.0.0.1";
-
-    public int SyncPort { get; set; } = 47821;
+    public HashSet<Guid> ServerProfiles { get; set; } = [];
 
     public int ProfileCardsPerRow { get; set; } = 3;
 
@@ -55,6 +53,16 @@ public sealed class PluginConfiguration : IPluginConfiguration
 
     public float AccentBlue { get; set; } = 0.82f;
 
+    // Persist only local presentation preferences once the server owns the sheet.
+    internal PluginConfiguration ForStorage()
+    {
+        var copy = (PluginConfiguration)MemberwiseClone();
+        copy.Profiles = Profiles.Select(p => ServerProfiles.Contains(p.Id)
+            ? new CharacterProfile { Id = p.Id, PortraitPath = p.PortraitPath, PortraitSize = p.PortraitSize, IsArchived = p.IsArchived }
+            : p).ToList();
+        return copy;
+    }
+
     public void InitializeProfiles()
     {
         var previousVersion = Version;
@@ -69,6 +77,7 @@ public sealed class PluginConfiguration : IPluginConfiguration
         RollWidgetExpandedHeight = Math.Clamp(RollWidgetExpandedHeight, 300f, 1000f);
         Language = Localization.Normalize(Language);
         Profiles ??= [];
+        ServerProfiles ??= [];
         CharacterAssignments ??= new Dictionary<string, Guid>(StringComparer.Ordinal);
         CharacterAssignmentDetails ??= new Dictionary<string, CharacterAssignment>(StringComparer.Ordinal);
         Profiles.RemoveAll(profile => profile is null || profile.Id == Guid.Empty);
@@ -114,5 +123,6 @@ public sealed class PluginConfiguration : IPluginConfiguration
             ActiveProfileId = Profiles.FirstOrDefault(profile => !profile.IsArchived)?.Id ?? Profiles[0].Id;
     }
 
+    [Newtonsoft.Json.JsonIgnore]
     public CharacterProfile ActiveProfile => Profiles.First(profile => profile.Id == ActiveProfileId);
 }

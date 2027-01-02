@@ -30,6 +30,8 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
             options.SkipNegotiation = true;
             options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets;
         }).WithAutomaticReconnect().Build();
+        hub.On<RollResponse>("Roll", roll => Received.Enqueue(roll));
+        hub.On<string>("ProfileChanged", name => Changes.Enqueue(name));
         hub.On("PairsChanged", InvalidatePairs);
         hub.Reconnected += _ => { InvalidatePairs(); return Task.CompletedTask; };
     }
@@ -101,29 +103,95 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
         internal static Fields From(CharacterProfile profile) => new(profile.Name, profile.ClassName, profile.ApparentAge, LocalServerConnection.Details.From(profile));
     }
 
-    internal sealed record Stored(Guid Id, string Name, string ClassName, int ApparentAge, long Revision, Details? Details)
+    internal sealed record Step(string Attribute, string NewSkillId, string? MasterySkillId);
+    internal sealed record Build(Dictionary<string,int> Scores, string[] Skills, string[] Saves, Step[]? Steps);
+    internal sealed record RollResponse(string Actor, string Check, string? Title, int Faces, int First, int Second,
+        int Kept, int Mode, int Modifier, int Rank, int Bonus, int Proficiency, int Extra, string? Reason);
+    internal readonly System.Collections.Concurrent.ConcurrentQueue<RollResponse> Received = new();
+    internal readonly System.Collections.Concurrent.ConcurrentQueue<string> Changes = new();
+
+    internal async Task<RollResponse> RollAsync(Stored profile, string check, int mode, int extra, string reason, int faces, string? title)
     {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"v1/profiles/{profile.Id}/rolls")
+        {
+            Content = JsonContent.Create(new { check, mode, extra, reason, faces, title, profile.Revision })
+        };
+        using var response = await SendAuthorized(request).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<RollResponse>(lifetime.Token).ConfigureAwait(false)
+            ?? throw new InvalidDataException("Missing roll");
+    }
+
+    internal async Task<List<Stored>> ListProfiles()
+    {
+        var profiles = new List<Stored>();
+        Guid after = Guid.Empty;
+        while (true)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"v1/profiles?after={after}&limit=100");
+            using var response = await SendAuthorized(request).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            var page = await response.Content.ReadFromJsonAsync<Stored[]>(lifetime.Token).ConfigureAwait(false)
+                ?? throw new InvalidDataException("Missing profiles");
+            profiles.AddRange(page);
+            if (page.Length < 100) return profiles;
+            after = page[^1].Id;
+        }
+    }
+
+    internal async Task DeleteAsync(Guid id, long revision)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"v1/profiles/{id}?revision={revision}");
+        using var response = await SendAuthorized(request).ConfigureAwait(false);
+        if (response.StatusCode != HttpStatusCode.NotFound) response.EnsureSuccessStatusCode();
+    }
+
+    internal sealed record Stored(Guid Id, string Name, string ClassName, int ApparentAge, long Revision, Details? Details, Build? Build)
+    {
+        internal void Apply(CharacterProfile profile)
+        {
+            profile.Name = Name;
+            profile.ClassName = ClassName;
+            profile.ApparentAge = ApparentAge;
+            Details?.Apply(profile);
+            if (Build == null) return;
+            profile.Level = 1;
+            profile.LevelUps.Clear();
+            profile.Strength = Build.Scores["FUE"];
+            profile.Dexterity = Build.Scores["DES"];
+            profile.Constitution = Build.Scores["CON"];
+            profile.Intelligence = Build.Scores["INT"];
+            profile.Wisdom = Build.Scores["SAB"];
+            profile.Charisma = Build.Scores["CAR"];
+            profile.ProficiencyRanks = Build.Skills.Concat(Build.Saves).ToDictionary(key => key, _ => 1);
+            profile.CurrentHp = profile.MaximumHp;
+            foreach (var step in Build.Steps ?? [])
+                profile.ApplyLevelUp(step.Attribute, step.NewSkillId, step.MasterySkillId);
+        }
+
         internal Fields Values => new(Name, ClassName, ApparentAge, Details);
     }
 
-    internal async Task<Stored> LoadOrCreate(CharacterProfile profile)
+    internal async Task<Stored> LoadOrCreate(CharacterProfile profile, bool allowCreate = true)
     {
         var id = profile.Id;
-        var payload = StartingPayload(profile);
+        var snapshot = profile.Duplicate(profile.Name);
+        snapshot.Id = id;
         using var read = new HttpRequestMessage(HttpMethod.Get, $"v1/profiles/{id}");
         using var existing = await SendAuthorized(read).ConfigureAwait(false);
-        if (existing.StatusCode != HttpStatusCode.NotFound) return await ReadProfile(existing).ConfigureAwait(false);
+        if (!allowCreate || existing.StatusCode != HttpStatusCode.NotFound) return await ReadProfile(existing).ConfigureAwait(false);
 
-        using var create = new HttpRequestMessage(HttpMethod.Post, "v1/profiles") { Content = JsonContent.Create(payload) };
+        using var create = new HttpRequestMessage(HttpMethod.Post, "v1/profiles") { Content = JsonContent.Create(StartingPayload(snapshot)) };
         using var created = await SendAuthorized(create).ConfigureAwait(false);
         return await ReadProfile(created).ConfigureAwait(false);
     }
 
-    internal async Task<Stored> UpdateProfile(Guid id, long revision, Fields fields)
+    internal async Task<Stored> UpdateProfile(Guid id, long revision, Fields fields, Step[]? steps = null)
     {
-        using var update = new HttpRequestMessage(HttpMethod.Put, $"v1/profiles/{id}?revision={revision}") { Content = JsonContent.Create(fields) };
+        using var update = new HttpRequestMessage(HttpMethod.Put, $"v1/profiles/{id}?revision={revision}") { Content = JsonContent.Create(new { fields.Name, fields.ClassName, fields.ApparentAge, fields.Details, steps }) };
         using var response = await SendAuthorized(update).ConfigureAwait(false);
-        return await ReadProfile(response).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<Stored>(lifetime.Token).ConfigureAwait(false) ?? throw new InvalidDataException("Missing profile");
     }
 
     private async Task<Stored> ReadProfile(HttpResponseMessage response)
@@ -138,6 +206,11 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
 
     private static object StartingPayload(CharacterProfile profile)
     {
+
+        var steps = profile.LevelUps.Select(r => new Step(r.Attribute, r.NewSkillId, r.MasterySkillId)).ToArray();
+
+        while (profile.UndoLastLevelUp()) { }
+        if (profile.Level != 1) throw new InvalidDataException("Missing level history");
         var scores = new Dictionary<string,int>
         {
             ["FUE"]=profile.Strength, ["DES"]=profile.Dexterity, ["CON"]=profile.Constitution,
@@ -146,7 +219,7 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
         var trained = profile.ProficiencyRanks.Where(pair => pair.Value == 1).Select(pair => pair.Key).ToArray();
         return new {
             clientId = profile.Id, profile.Name, profile.ClassName, profile.ApparentAge, details = Details.From(profile),
-            build = new { scores, skills = trained.Where(k => k.StartsWith("skill:")).ToArray(),
+            build = new { scores, steps, skills = trained.Where(k => k.StartsWith("skill:")).ToArray(),
                 saves = trained.Where(k => k.StartsWith("save:")).ToArray() }
         };
     }

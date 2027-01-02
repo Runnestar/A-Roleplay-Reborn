@@ -8,6 +8,8 @@ internal sealed partial class LocalServerConnection
     private long nextPresence;
     internal PresentPeer[] PresentPeers { get; private set; } = [];
 
+    internal bool PresenceDue => presenceRequest?.IsCompleted == true || (presenceRequest == null && Connected && Environment.TickCount64 >= nextPresence);
+
     internal void UpdatePresence(uint actor, uint territory, uint world, uint[] visible, bool autoParty, uint[] party)
     {
         if (presenceRequest is { IsCompleted: true })

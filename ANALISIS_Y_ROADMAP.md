@@ -446,10 +446,10 @@ Este documento fue actualizado el 30 de diciembre de 2026. La documentación pú
 
 El cliente muestra el código personal, las solicitudes entrantes y salientes, los pares activos y los bloqueos en Sincronización. La API admite aceptación permanente o de 24 horas y guarda la pausa individual. SignalR avisa de las invitaciones y aceptaciones. La lista se reconcilia al abrirla y periódicamente mientras se consulta.
 
-Pendiente de integración: identificar la ficha activa visible de cada par, aplicar las pausas a la entrega de eventos, comprobar presencia en la misma instancia, menú contextual y party opcional. Probar con dos clientes de Dalamud antes de pasar a integration.
+## Estado de eventos y autoridad del servidor en develop-local
 
-## Retirada pendiente de la sala P2P
-
-- [ ] Eliminar la sección «Sala temporal de tiradas» de Sincronización, sus controles de alojamiento y conexión, y las opciones de host y puerto.
-- [ ] Retirar el transporte TCP/P2P y sus llamadas de envío y recepción. Las tiradas y cambios de ficha compartidos deben circular a través del servidor ARR.
-- [ ] Comprobar la carga de configuraciones antiguas y las tiradas desde la ventana principal, el widget y los comandos tras la retirada.
+- El servidor valida la ficha activa, la revisión de las tiradas del plugin y el historial de progresión. La subida añade una característica hasta 20 y una competencia hasta agotar las 18 habilidades. Desde nivel 17 se omite la competencia. La maestría es opcional cada cinco niveles.
+- La ventana, los comandos y el widget solicitan las tiradas a la API. SignalR comunica cambios de ficha y resultados a conexiones presentes con permiso. La relación temporal de grupo requiere consentimiento mutuo. La presencia depende de visibilidad recíproca declarada por los clientes.
+- Se retiraron la sala TCP, el alojamiento y las opciones de conexión P2P. La configuración conserva preferencias de retrato, asignaciones y fichas locales pendientes de migración. Las fichas confirmadas se reconstruyen desde el servidor.
+- Las pruebas locales cubren dos conexiones SignalR, territorio, cambio de ficha, tiradas, pausa, bloqueo y progresión. Falta validar en FFXIV con dos clientes, incluida la separación de instancias del mismo territorio, el widget, los comandos y el chat.
+- Pendientes de desarrollo: panel privado con certificado, solicitudes por menú contextual, consulta pública y retratos, historial de pares, gestión de sesiones y códigos, recuperación de conflictos y desconexiones, revisión de privacidad y despliegues de integración y producción.
