@@ -102,27 +102,15 @@ public sealed class PluginConfiguration : IPluginConfiguration
             profile.LevelUps ??= [];
             profile.CurrentHp = Math.Clamp(profile.CurrentHp, 0, profile.MaximumHp);
         }
-        if (Profiles.Count == 0)
-        {
-            var profile = new CharacterProfile
-            {
-                Name = string.IsNullOrWhiteSpace(CharacterName) ? "Ariane Voss" : CharacterName,
-                Strength = Strength,
-                Dexterity = Dexterity,
-                Constitution = Constitution,
-                Intelligence = Intelligence,
-                Wisdom = Wisdom,
-                Charisma = Charisma,
-            };
-            Profiles.Add(profile);
-            ActiveProfileId = profile.Id;
-            return;
-        }
-
         if (Profiles.All(profile => profile.Id != ActiveProfileId || profile.IsArchived))
-            ActiveProfileId = Profiles.FirstOrDefault(profile => !profile.IsArchived)?.Id ?? Profiles[0].Id;
+            ActiveProfileId = Profiles.FirstOrDefault(profile => !profile.IsArchived)?.Id ?? Guid.Empty;
     }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    [Newtonsoft.Json.JsonIgnore]
+    public bool HasActiveProfile => Profiles.Any(profile => profile.Id == ActiveProfileId && !profile.IsArchived);
+
+    [System.Text.Json.Serialization.JsonIgnore]
     [Newtonsoft.Json.JsonIgnore]
     public CharacterProfile ActiveProfile => Profiles.First(profile => profile.Id == ActiveProfileId);
 }

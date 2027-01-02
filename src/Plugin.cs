@@ -53,7 +53,7 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         var storedConfiguration = PluginInterface.GetPluginConfig() as PluginConfiguration;
-        var requireFirstProfile = storedConfiguration is null || storedConfiguration.Profiles is null || storedConfiguration.Profiles.Count == 0;
+        var requireFirstProfile = storedConfiguration is null;
         configuration = storedConfiguration ?? new PluginConfiguration();
         configuration.InitializeProfiles();
         mainWindow = new MainWindow(configuration, SaveConfiguration, ObjectTable, ChatGui, fileDialogManager, TextureProvider, requireFirstProfile);

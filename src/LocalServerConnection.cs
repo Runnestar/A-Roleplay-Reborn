@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -9,8 +11,23 @@ namespace A_Roleplay_Reborn;
 
 internal sealed partial class LocalServerConnection : IAsyncDisposable
 {
-    private static readonly Uri Endpoint = new UriBuilder("http", IPAddress.Loopback.ToString(), 5080).Uri;
-    private readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false }) { BaseAddress = Endpoint };
+    internal sealed record BetaTarget(Uri Endpoint, string Pin)
+    {
+        internal static BetaTarget? Read()
+        {
+            using var stream = typeof(LocalServerConnection).Assembly.GetManifestResourceStream("arr.beta.json");
+            return stream == null ? null : System.Text.Json.JsonSerializer.Deserialize<BetaTarget>(stream)
+                ?? throw new InvalidDataException("Missing beta configuration");
+        }
+
+        internal bool Matches(X509Certificate? certificate, SslPolicyErrors errors) =>
+            certificate is X509Certificate2 leaf &&
+            (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) == 0 &&
+            DateTime.Now >= leaf.NotBefore && DateTime.Now < leaf.NotAfter &&
+            leaf.GetCertHashString(HashAlgorithmName.SHA256) == Pin;
+    }
+
+    private readonly HttpClient http;
     private readonly CancellationTokenSource lifetime = new();
     private readonly string credentialFile;
     private readonly SemaphoreSlim tokenLock = new(1);
@@ -55,12 +72,26 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
     private long nextConnectAttempt;
     internal string Status => connecting is { IsFaulted: true } ? "Connection failed" : hub.State.ToString();
 
-    internal LocalServerConnection(string directory)
+    internal LocalServerConnection(string directory) : this(directory, BetaTarget.Read()) { }
+
+    internal LocalServerConnection(string directory, BetaTarget? target)
     {
         Directory.CreateDirectory(directory);
-        credentialFile = Path.Combine(directory, "develop-local.session");
-        hub = new HubConnectionBuilder().WithUrl(new Uri(Endpoint, "v1/events"), options =>
+        var endpoint = target?.Endpoint ?? new UriBuilder("http", IPAddress.Loopback.ToString(), 5080).Uri;
+        var handler = new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false };
+        if (target != null)
         {
+            if (endpoint.Scheme != Uri.UriSchemeHttps || target.Pin.Length != 64)
+                throw new InvalidDataException("Invalid ARR beta endpoint");
+            handler.ServerCertificateCustomValidationCallback = (_, cert, _, errors) => target.Matches(cert, errors);
+        }
+        http = new(handler) { BaseAddress = endpoint, Timeout = TimeSpan.FromSeconds(15) };
+        credentialFile = Path.Combine(directory, target == null ? "develop-local.session" : "beta.session");
+        hub = new HubConnectionBuilder().WithUrl(new Uri(endpoint, "v1/events"), options =>
+        {
+            if (target != null)
+                options.WebSocketConfiguration = socket =>
+                    socket.RemoteCertificateValidationCallback = (_, cert, _, errors) => target.Matches(cert, errors);
             options.AccessTokenProvider = GetTokenAsync;
             options.SkipNegotiation = true;
             options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets;

@@ -2,7 +2,19 @@
 
 Roleplaying tools for Final Fantasy XIV, built for Dalamud.
 
-## Local prototype
+## Multiplayer beta
+
+Add the following custom repository to Dalamud after the beta has been published.
+
+```
+https://raw.githubusercontent.com/Runnestar/A-Roleplay-Reborn/dalamud/repo.json
+```
+
+This is a public test build with a temporary server. It registers an ARR account automatically, uploads character sheets, and reports presence including game object IDs, world, territory and visible players. Use fictional test data. Keep the Windows-protected beta.session file private. The developer build uses a different session and connects to loopback. Do not load both copies at once.
+
+For packaging, restore the project and check out the dedicated feed with `git worktree add artifacts/feed dalamud`. Run `./Build-Beta.ps1 -Config <path-to-generated-client.json> -Version 0.2.0.1` in PowerShell 7.4+. Increment the version whenever the endpoint or pinned certificate changes. Publish the generated ZIP and repo.json together on the dalamud branch. Only public connection settings are embedded.
+
+## Features
 
 The prototype has a character sheet, roll panel, and character/sync manager in a lavender-tinted, translucent window.
 
@@ -29,7 +41,7 @@ The roll page also includes a custom die from d2 to d10000 with a required title
 Start the local ARR Docker service before opening the plugin. The client connects automatically. Use Synchronization to exchange pairing codes or opt in to temporary party pairing. Both players must be visible to one another in the same world and territory. A pause or block overrides party pairing.
 
 The server resolves rolls and validates character progression. A local sheet is imported on selection if its original scores, proficiencies and progression are valid. Portrait files and login assignments stay on the device. Confirmed sheets require the server and the original session credentials to reload.
-The design will use a random ARR identity and will not upload FFXIV Content IDs, Account IDs, game credentials, or game chat. The administration panel is planned as a web app gated by the operator's client TLS certificate (mTLS). Its request monitor will keep only sanitized summaries in server memory for 60 seconds; the browser view will not persist them. The API/relay is planned to restart daily at a quiet time, then the cadence will be reviewed against startup time and memory measurements. Pairing, context-menu requests, party presence, and uploading full character sheets all require a policy review with Dalamud before implementation; acceptance into the official repository is not guaranteed. See [ANALISIS_Y_ROADMAP.md](ANALISIS_Y_ROADMAP.md) for the architecture, privacy trade-offs, provider estimates, and milestones 9–18.
+The server uses a random ARR identity. The private administration panel requires an operator certificate. This beta is distributed independently of the official Dalamud repository.
 
 Provider list prices checked for planning: DigitalOcean 2 GiB Basic is $12/month and Lightsail Linux 2 GiB with IPv4 is $12/month; add domain, backups, tax, and any optional services. Recheck the provider calculator before purchasing.
 

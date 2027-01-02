@@ -91,7 +91,7 @@ public sealed partial class MainWindow : Window
     private string levelUpMasterySkillId = string.Empty;
     private bool levelUpDialogOpen;
     private bool creationDialogOpen;
-    private readonly bool requireFirstProfile;
+
     public Action? OpenWelcome { get; set; }
 
     private string T(string source) => Localization.Get(configuration.Language, source);
@@ -115,7 +115,7 @@ public sealed partial class MainWindow : Window
         this.chatGui = chatGui;
         this.fileDialogManager = fileDialogManager;
         this.textureProvider = textureProvider;
-        this.requireFirstProfile = requireFirstProfile;
+
         var iconResources = new[]
         {
             "01_documento_lapiz.png",
@@ -129,7 +129,7 @@ public sealed partial class MainWindow : Window
             .Select(name => textureProvider.GetFromManifestResource(typeof(MainWindow).Assembly, $"A_Roleplay_Reborn.Assets.MenuIcons.{name}"))
             .ToArray();
         trashIcon = textureProvider.GetFromManifestResource(typeof(MainWindow).Assembly, "A_Roleplay_Reborn.Assets.MenuIcons.07_papelera.png");
-        characterName = configuration.ActiveProfile.Name;
+        characterName = configuration.HasActiveProfile ? configuration.ActiveProfile.Name : string.Empty;
 
         Size = new Vector2(880, 720);
         SizeCondition = ImGuiCond.FirstUseEver;
@@ -172,7 +172,8 @@ public sealed partial class MainWindow : Window
                 DrawSettings();
                 break;
             default:
-                DrawCharacterSheet();
+                if (!configuration.HasActiveProfile) DrawNoCharacter();
+                else DrawCharacterSheet();
                 break;
         }
         ImGui.EndChild();
@@ -208,6 +209,7 @@ public sealed partial class MainWindow : Window
 
     public bool TryRollByName(string name)
     {
+        if (!configuration.HasActiveProfile) return false;
         var query = name.Trim();
         if (query.Length == 0)
             return false;
@@ -246,6 +248,7 @@ public sealed partial class MainWindow : Window
 
     public void RollAttribute(string abbreviation)
     {
+        if (!configuration.HasActiveProfile) return;
         var attribute = Attributes.FirstOrDefault(item => item.Abbreviation == abbreviation);
         if (attribute is not null)
             Roll(attribute.Abbreviation);
@@ -253,6 +256,7 @@ public sealed partial class MainWindow : Window
 
     public void RollSavingThrow(string abbreviation)
     {
+        if (!configuration.HasActiveProfile) return;
         var attribute = Attributes.FirstOrDefault(item => item.Abbreviation == abbreviation);
         if (attribute is null)
             return;
@@ -261,6 +265,7 @@ public sealed partial class MainWindow : Window
 
     public void RollSkillById(string id)
     {
+        if (!configuration.HasActiveProfile) return;
         var skill = Skills.FirstOrDefault(item => item.Id == id);
         if (skill is null)
             return;
@@ -286,8 +291,6 @@ public sealed partial class MainWindow : Window
             ImGui.TableSetupColumn(L("right"), ImGuiTableColumnFlags.WidthStretch, 1);
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
-            if (ImGui.SmallButton(L("Guía rápida")))
-                OpenWelcome?.Invoke();
             ImGui.TableNextColumn();
 
             var menuSections = new[]
@@ -322,11 +325,21 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private Vector4 SelectedMenuColor()
+    {
+        var rgb = new Vector3(configuration.AccentRed, configuration.AccentGreen, configuration.AccentBlue);
+        var max = Math.Max(rgb.X, Math.Max(rgb.Y, rgb.Z));
+        var min = Math.Min(rgb.X, Math.Min(rgb.Y, rgb.Z));
+        if ((max - min) / Math.Max(max, 0.0001f) < 0.30f && max > 0.45f)
+            rgb *= 0.45f / max;
+        return new Vector4(rgb, 0.92f);
+    }
+
     private void DrawMenuIconTab(int index, Section section, string tooltip, float width)
     {
         var selected = activeSection == section;
         var background = selected
-            ? new Vector4(configuration.AccentRed, configuration.AccentGreen, configuration.AccentBlue, 0.92f)
+            ? SelectedMenuColor()
             : new Vector4(0.20f, 0.19f, 0.24f, 0.9f);
         var icon = menuIcons[index].GetWrapOrEmpty();
         var clicked = ImGui.InvisibleButton($"##arr-menu-tab-{index}", new Vector2(width, width));
@@ -524,9 +537,9 @@ public sealed partial class MainWindow : Window
 
     private void DrawProfileMultiline(string label, string value, Action<string> assign, int maxLength, float height)
     {
-        ImGui.Text(T(label));
+        if (!ImGui.CollapsingHeader(T(label) + "##profile-text")) return;
         ImGui.SetNextItemWidth(-1);
-        if (ImGui.InputTextMultiline($"##{label}", ref value, maxLength, new Vector2(-1, height)))
+        if (ImGui.InputTextMultiline($"##{label}", ref value, maxLength, new Vector2(-1, TextFieldHeight(value))))
         {
             assign(value);
             saveConfiguration(configuration);
@@ -535,19 +548,25 @@ public sealed partial class MainWindow : Window
 
     private void DrawPublicMultiline(string label, string value, Action<string> assign, int maxLength, float height, bool isPublic, Action<bool> setPublic)
     {
-        ImGui.Text(T(label));
-        ImGui.SameLine();
+        if (!ImGui.CollapsingHeader(T(label) + "##public-text")) return;
         if (ImGui.Checkbox(L($"Público##{label}"), ref isPublic))
         {
             setPublic(isPublic);
             saveConfiguration(configuration);
         }
         ImGui.SetNextItemWidth(-1);
-        if (ImGui.InputTextMultiline($"##{label}-text", ref value, maxLength, new Vector2(-1, height)))
+        if (ImGui.InputTextMultiline($"##{label}-text", ref value, maxLength, new Vector2(-1, TextFieldHeight(value))))
         {
             assign(value);
             saveConfiguration(configuration);
         }
+    }
+
+    private static float TextFieldHeight(string value)
+    {
+        var width = Math.Max(40, ImGui.GetContentRegionAvail().X - 20);
+        var textHeight = ImGui.CalcTextSize(value + " ", false, width).Y;
+        return Math.Max(42, textHeight + 16);
     }
 
     private void DrawPublicTextField(string label, string value, Action<string> assign, int maxLength, bool isPublic, Action<bool> setPublic)
@@ -601,6 +620,8 @@ public sealed partial class MainWindow : Window
 
     private void DrawLevelUpDialog()
     {
+        if (!configuration.HasActiveProfile)
+            levelUpDialogOpen = false;
         if (!levelUpDialogOpen)
             return;
         ImGui.SetNextWindowSize(new Vector2(560, 590), ImGuiCond.Appearing);
@@ -697,8 +718,6 @@ public sealed partial class MainWindow : Window
         creationDialogOpen = isOpen;
 
         ImGui.BeginChild("arr-create-scroll", new Vector2(720, 535), true);
-        ImGui.TextWrapped(L("Ficha de nivel 1. Reparte exactamente 15 puntos: cada valor de 10 a 13 cuesta 1 por incremento; 14 y 15 cuestan 2 por incremento."));
-        ImGui.TextColored(CreationPointsRemaining() == 0 ? new Vector4(0.35f, 0.9f, 0.58f, 1f) : AccentColor, Localization.Format(configuration.Language, "Puntos restantes: {0}/15", CreationPointsRemaining()));
         DrawDraftPublicText("Nombre de aventurero", creationName, value => creationName = value, 80, creationDraft.NameIsPublic, value => creationDraft.NameIsPublic = value);
         DrawDraftPublicText("Raza aparente", creationDraft.RaceApparent, value => creationDraft.RaceApparent = value, 80, creationDraft.RaceIsPublic, value => creationDraft.RaceIsPublic = value);
         DrawDraftPublicText("Clase", creationClass, value => creationClass = value, 64, creationDraft.ClassIsPublic, value => creationDraft.ClassIsPublic = value);
@@ -727,8 +746,6 @@ public sealed partial class MainWindow : Window
         ImGui.BeginDisabled(!valid);
         if (ImGui.Button(L("Crear personaje"), new Vector2(160, 34)))
         {
-            if (requireFirstProfile && configuration.Profiles.Count == 1 && configuration.Profiles[0].Name == "Ariane Voss")
-                configuration.Profiles.Clear();
             creationDraft.Name = creationName.Trim();
             creationDraft.ClassName = creationClass.Trim();
             creationDraft.CurrentHp = creationDraft.MaximumHp;
@@ -799,11 +816,12 @@ public sealed partial class MainWindow : Window
 
     private void DrawCreationAttributes()
     {
+        ImGui.TextColored(CreationPointsRemaining() == 0 ? new Vector4(0.35f, 0.9f, 0.58f, 1f) : AccentColor, Localization.Format(configuration.Language, "Puntos restantes: {0}/15", CreationPointsRemaining()));
         ImGui.Text(L("Características · máximo 15 al crear"));
         if (!ImGui.BeginTable("arr-create-attributes", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.SizingStretchProp))
             return;
         ImGui.TableSetupColumn(L("Característica"), ImGuiTableColumnFlags.WidthFixed, 125);
-        ImGui.TableSetupColumn(L("−"), ImGuiTableColumnFlags.WidthFixed, 42);
+        ImGui.TableSetupColumn(L("-"), ImGuiTableColumnFlags.WidthFixed, 42);
         ImGui.TableSetupColumn(L("Valor"), ImGuiTableColumnFlags.WidthStretch);
         ImGui.TableSetupColumn(L("+"), ImGuiTableColumnFlags.WidthFixed, 42);
         ImGui.TableHeadersRow();
@@ -818,13 +836,13 @@ public sealed partial class MainWindow : Window
             ImGui.PushID($"create-{attribute.Abbreviation}");
             ImGui.TableNextColumn();
             ImGui.BeginDisabled(value <= 10);
-            if (ImGui.Button(L("−"), new Vector2(-1, 0)))
+            if (ImGui.Button(L("-"), new Vector2(-1, 0)))
                 attribute.SetValue(creationDraft, value - 1);
             ImGui.EndDisabled();
             ImGui.TableNextColumn();
             var adjusted = value;
             ImGui.SetNextItemWidth(-1);
-            if (ImGui.SliderInt("##score", ref adjusted, 10, 15) && remaining + cost - AbilityPointCost(adjusted) >= 0)
+            if (ImGui.SliderInt("##score", ref adjusted, 10, 15, "%d", ImGuiSliderFlags.NoInput) && remaining + cost - AbilityPointCost(adjusted) >= 0)
                 attribute.SetValue(creationDraft, adjusted);
             ImGui.TableNextColumn();
             var nextCost = value < 15 ? AbilityPointCost(value + 1) - cost : int.MaxValue;
@@ -977,18 +995,19 @@ public sealed partial class MainWindow : Window
 
     private void DrawRolls()
     {
+        if (!configuration.HasActiveProfile) { DrawNoCharacter(); return; }
         var profile = configuration.ActiveProfile;
         ImGui.Text(T("Tiradas"));
         ImGui.TextWrapped(T("Click normal: tirada normal. Shift+click: ventaja. Ctrl+click: desventaja."));
         ApplyRollButtonTint();
-            if (ImGui.BeginTable("arr-attribute-save-columns", 2, ImGuiTableFlags.SizingStretchSame))
+        if (ImGui.CollapsingHeader(L("Características y salvaciones"), ImGuiTreeNodeFlags.DefaultOpen))
         {
-            ImGui.TableSetupColumn(L("Características"), ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn(L("Salvaciones"), ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableNextRow();
-            ImGui.TableNextColumn();
-            if (ImGui.CollapsingHeader(L("Características"), ImGuiTreeNodeFlags.DefaultOpen))
+            if (ImGui.BeginTable("arr-attribute-save-columns", 2, ImGuiTableFlags.SizingStretchSame))
             {
+                ImGui.TableSetupColumn(L("Características"), ImGuiTableColumnFlags.WidthStretch);
+                ImGui.TableSetupColumn(L("Salvaciones"), ImGuiTableColumnFlags.WidthStretch);
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
                 foreach (var attribute in Attributes)
                 {
                     ImGui.PushID($"roll-attribute-{attribute.Abbreviation}");
@@ -997,10 +1016,7 @@ public sealed partial class MainWindow : Window
                         Roll(attribute.Abbreviation);
                     ImGui.PopID();
                 }
-            }
-            ImGui.TableNextColumn();
-            if (ImGui.CollapsingHeader(L("Salvaciones"), ImGuiTreeNodeFlags.DefaultOpen))
-            {
+                ImGui.TableNextColumn();
                 foreach (var attribute in Attributes)
                 {
                     var rank = GetRank(profile, $"save:{attribute.Abbreviation}");
@@ -1011,10 +1027,10 @@ public sealed partial class MainWindow : Window
                         Roll($"save:{attribute.Abbreviation}");
                     ImGui.PopID();
                 }
+                ImGui.EndTable();
             }
-            ImGui.EndTable();
+            ImGui.Spacing();
         }
-        ImGui.Spacing();
         if (ImGui.CollapsingHeader(L("Habilidades"), ImGuiTreeNodeFlags.DefaultOpen))
         {
             if (ImGui.BeginTable("arr-skill-rolls", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp))
@@ -1058,8 +1074,10 @@ public sealed partial class MainWindow : Window
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
             ImGui.SetNextItemWidth(-1);
-            if (ImGui.InputText(L("##arr-manual-modifier"), ref manualModifierText, 32))
+            if (ImGui.InputText(L("##arr-manual-modifier"), ref manualModifierText, 6))
             {
+                if (!System.Text.RegularExpressions.Regex.IsMatch(manualModifierText, @"^[+-]?[0-9]*$"))
+                    manualModifierText = manualModifier.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 if (int.TryParse(manualModifierText, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsedModifier))
                 {
                     manualModifier = Math.Clamp(parsedModifier, -1000, 1000);
@@ -1124,23 +1142,37 @@ public sealed partial class MainWindow : Window
             rollHistory.Clear();
         if (ImGui.BeginTable("arr-roll-history", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingStretchProp, new Vector2(0, -1)))
         {
-            ImGui.TableSetupColumn(L("Hora"), ImGuiTableColumnFlags.WidthFixed, 78);
-            ImGui.TableSetupColumn(L("Personaje"), ImGuiTableColumnFlags.WidthFixed, 155);
-            ImGui.TableSetupColumn(L("Tirada"), ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn(L("Dado"), ImGuiTableColumnFlags.WidthFixed, 105);
-            ImGui.TableSetupColumn(L("Total"), ImGuiTableColumnFlags.WidthFixed, 65);
+            ImGui.TableSetupColumn(L("Hora"), ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize("00:00:00").X + 6);
+            ImGui.TableSetupColumn(L("Personaje"), ImGuiTableColumnFlags.WidthStretch, 0.44f);
+            ImGui.TableSetupColumn(L("Tirada"), ImGuiTableColumnFlags.WidthStretch, 0.56f);
+            ImGui.TableSetupColumn(L("Dado"), ImGuiTableColumnFlags.WidthFixed, Math.Max(53, ImGui.CalcTextSize(L("Dado")).X));
+            ImGui.TableSetupColumn(L("Total"), ImGuiTableColumnFlags.WidthFixed, Math.Max(37, ImGui.CalcTextSize(L("Total")).X));
+            ImGui.TableSetupScrollFreeze(0, 1);
             ImGui.TableHeadersRow();
             foreach (var entry in rollHistory.AsEnumerable().Reverse())
             {
                 ImGui.TableNextRow();
-                ImGui.TableNextColumn(); ImGui.Text(entry.Roll.CreatedAt.ToLocalTime().ToString("HH:mm:ss"));
-                ImGui.TableNextColumn(); ImGui.Text(entry.IsMine ? $"{entry.Roll.Actor} ({T("tú")})" : entry.Roll.Actor);
-                ImGui.TableNextColumn(); ImGui.Text(GetChatRollName(entry.Roll));
-                ImGui.TableNextColumn(); ImGui.Text(FormatDice(entry.Roll));
-                ImGui.TableNextColumn(); ImGui.Text(Total(entry.Roll).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Cell(entry.Roll.CreatedAt.ToLocalTime().ToString("HH:mm:ss"));
+                Cell(entry.IsMine ? $"{entry.Roll.Actor} ({T("tú")})" : entry.Roll.Actor);
+                Cell(GetChatRollName(entry.Roll));
+                Cell(FormatDice(entry.Roll));
+                Cell(Total(entry.Roll).ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
             ImGui.EndTable();
         }
+    }
+
+    private static void Cell(string text)
+    {
+        ImGui.TableNextColumn();
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextUnformatted(text);
+        ImGui.PopTextWrapPos();
+    }
+
+    private void DrawNoCharacter()
+    {
+        if (ImGui.Button(L("Crear ficha"), new Vector2(150, 32))) BeginCharacterCreation();
     }
 
     private void DrawCharacters()
@@ -1179,7 +1211,7 @@ public sealed partial class MainWindow : Window
             ImGui.Separator();
             ImGui.Text(Localization.Format(configuration.Language, "Personaje actual con la sesión iniciada: {0}", currentGameCharacterName));
             var assignedProfileName = "Ninguna";
-            if (!string.IsNullOrEmpty(currentGameCharacterKey))
+            if (!string.IsNullOrEmpty(currentGameCharacterKey) && configuration.HasActiveProfile)
             {
                 var assignmentAreaWidth = ImGui.GetContentRegionAvail().X;
                 if (ImGui.Button(L("Activa esta ficha automáticamente al iniciar sesión con este personaje"), new Vector2(Math.Min(440, assignmentAreaWidth), 34)))
@@ -1355,11 +1387,15 @@ public sealed partial class MainWindow : Window
                 ?? configuration.Profiles.FirstOrDefault();
             if (replacement is null)
             {
-                replacement = new CharacterProfile();
-                configuration.Profiles.Add(replacement);
+                configuration.ActiveProfileId = Guid.Empty;
+                characterName = string.Empty;
+                saveConfiguration(configuration);
             }
-            replacement.IsArchived = false;
-            SetActiveProfile(replacement.Id);
+            else
+            {
+                replacement.IsArchived = false;
+                SetActiveProfile(replacement.Id);
+            }
         }
         else
         {
@@ -1369,8 +1405,8 @@ public sealed partial class MainWindow : Window
 
     private void DrawSettings()
     {
-
         ImGui.Text(T("Configuración"));
+        if (ImGui.Button(L("Guía rápida"))) OpenWelcome?.Invoke();
         ImGui.Text(T("Idioma"));
         var languageIndex = Array.IndexOf(Localization.Languages, configuration.Language);
         var languageOptions = Localization.LanguageNames;
@@ -1454,7 +1490,7 @@ public sealed partial class MainWindow : Window
 
         if (LocalServer is { } server)
         {
-            ImGui.TextUnformatted($"ARR local · SignalR · {server.Status}");
+            ImGui.TextUnformatted($"ARR · SignalR · {server.Status}");
             pairingPanel.Draw(server, L);
 
         }
@@ -1478,20 +1514,47 @@ public sealed partial class MainWindow : Window
 
     private void DrawRollPopup()
     {
-        if (!ImGui.BeginPopup("arr-roll-result"))
+        const float duration = 0.5f;
+        ImGui.PushStyleColor(ImGuiCol.PopupBg, new Vector4(.21f, .22f, .25f, .86f));
+        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(1, 1, 1, .24f));
+        ImGui.PushStyleVar(ImGuiStyleVar.PopupRounding, 16f);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(16, 14));
+        var visible = ImGui.BeginPopup("arr-roll-result");
+        ImGui.PopStyleVar(2);
+        ImGui.PopStyleColor(2);
+        if (!visible)
             return;
         var elapsed = ImGui.GetTime() - rollAnimationStart;
         if (currentRoll is { } roll)
         {
-            ImGui.Text(T(currentRollIsMine ? "Tu ficha" : "Ficha de otro jugador"));
-            ImGui.Text($"{roll.Actor} · {TranslateRollLabel(roll.Label)}");
-            ImGui.Spacing();
-            if (elapsed < 1.05)
+            if (elapsed >= duration + 1)
             {
-                var animatedFirst = Random.Shared.Next(1, roll.DiceFaces + 1);
-                var animatedSecond = roll.Mode == 0 ? 0 : Random.Shared.Next(1, roll.DiceFaces + 1);
-                ImGui.TextColored(AccentColor, animatedSecond == 0 ? $"d{roll.DiceFaces} · {animatedFirst}" : $"d{roll.DiceFaces} · {animatedFirst} / {animatedSecond}");
-                ImGui.ProgressBar((float)(elapsed / 1.05), new Vector2(280, 0), T("Lanzando..."));
+                ImGui.CloseCurrentPopup();
+                ImGui.EndPopup();
+                return;
+            }
+            const float width = 300;
+            ImGui.Dummy(new Vector2(width, 0));
+            ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
+            if (!currentRollIsMine) ImGui.TextDisabled(T("Ficha de otro jugador"));
+            ImGui.TextUnformatted($"{roll.Actor} · {TranslateRollLabel(roll.Label)}");
+            ImGui.Spacing();
+            var center = ImGui.GetCursorScreenPos() + new Vector2(width / 2, 33);
+            var draw = ImGui.GetWindowDrawList();
+            draw.AddCircle(center, 28, ImGui.GetColorU32(new Vector4(1, 1, 1, .16f)), 64, 4);
+            var progress = Math.Clamp((float)elapsed / duration, 0, 1);
+            if (progress > 0)
+            {
+                const float start = -MathF.PI / 2;
+                draw.PathArcTo(center, 28, start, start + MathF.Tau * progress, 64);
+                draw.PathStroke(ImGui.GetColorU32(AccentColor), ImDrawFlags.None, 4);
+            }
+            var number = (elapsed < duration ? Random.Shared.Next(1, roll.DiceFaces + 1) : Total(roll)).ToString();
+            draw.AddText(center - ImGui.CalcTextSize(number) / 2, ImGui.GetColorU32(ImGuiCol.Text), number);
+            ImGui.Dummy(new Vector2(width, 66));
+            if (elapsed < duration)
+            {
+                ImGui.TextUnformatted(T("Lanzando..."));
             }
             else
             {
@@ -1504,9 +1567,8 @@ public sealed partial class MainWindow : Window
                     ImGui.TextWrapped(Localization.Format(configuration.Language, "Modificador extra: {0} · motivo: {1}", FormatModifier(roll.ManualModifier), string.IsNullOrWhiteSpace(roll.Reason) ? T("sin motivo") : roll.Reason));
                 ImGui.Separator();
                 ImGui.TextColored(new Vector4(0.42f, 0.88f, 0.62f, 1f), Localization.Format(configuration.Language, "Total: {0}", Total(roll)));
-                if (ImGui.Button(L("Cerrar"), new Vector2(120, 30)))
-                    ImGui.CloseCurrentPopup();
             }
+            ImGui.PopTextWrapPos();
         }
         ImGui.EndPopup();
     }

@@ -61,6 +61,7 @@ internal static class Localization
         ["Usar servidor"] = ["Use server version","サーバー版を使用","Serverversion nutzen","Utiliser la version du serveur","Usar servidor"],
         ["Enviar mi borrador"] = ["Submit my draft","下書きを送信","Entwurf senden","Envoyer mon brouillon","Enviar mi borrador"],
         ["Guía rápida"] = ["Quick guide", "クイックガイド", "Kurzanleitung", "Guide rapide", "Guía rápida"],
+        ["Características y salvaciones"] = ["Attributes and saving throws", "能力値とセーヴ", "Attribute und Rettungswürfe", "Caractéristiques et sauvegardes", "Características y salvaciones"],
         ["Ficha del personaje"] = ["Character Sheet", "キャラクターシート", "Charakterbogen", "Fiche de personnage", "Ficha del personaje"],
         ["Menú de tiradas"] = ["Rolls", "ロール", "Würfe", "Jets", "Menú de tiradas"],
         ["Lista de personajes"] = ["Characters", "キャラクター一覧", "Charaktere", "Personnages", "Lista de personajes"],

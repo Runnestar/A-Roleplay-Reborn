@@ -41,11 +41,11 @@ public sealed class WelcomeWindow : Window
             "Créez des fiches de jeu de rôle pour FFXIV et utilisez leurs caractéristiques pour les jets de d20."));
         ImGui.Separator();
         Guide("01 · Ficha del personaje", "01 · Character Sheet", "01 · キャラクターシート", "01 · Charakterbogen", "01 · Fiche de personnage",
-            "Consulta tus datos, retrato, características y competencias.",
-            "View your details, portrait, attributes and proficiencies.",
-            "プロフィール、肖像、能力値、習熟を確認します。",
-            "Sieh dir Daten, Porträt, Attribute und Übungen an.",
-            "Consultez les données, le portrait, les caractéristiques et les maîtrises.");
+            "Consulta tus datos, retrato, características y habilidades. Desde aquí puedes subir de nivel.",
+            "View your details, portrait, attributes and skills. You can also level up here.",
+            "プロフィール、肖像、能力値、技能を確認し、レベルアップできます。",
+            "Sieh dir Daten, Porträt, Attribute und Fertigkeiten an. Hier kannst du auch aufsteigen.",
+            "Consultez les données, le portrait, les caractéristiques et les compétences. Vous pouvez aussi monter de niveau ici.");
         Guide("02 · Tiradas", "02 · Rolls", "02 · ロール", "02 · Würfe", "02 · Jets",
             "Lanza características, habilidades y dados personalizados. Usa Shift o Ctrl al hacer clic para ventaja o desventaja.",
             "Roll attributes, skills and custom dice. Shift-click or Ctrl-click for advantage or disadvantage.",
@@ -77,6 +77,9 @@ public sealed class WelcomeWindow : Window
         ImGui.TextWrapped(Translate("Ctrl+Shift+R abre o cierra la vista de tiradas.",
             "Ctrl+Shift+R opens or closes the rolls view.", "Ctrl+Shift+R でロール画面を開閉します。",
             "Strg+Shift+R öffnet oder schließt die Würfelansicht.", "Ctrl+Maj+R ouvre ou ferme la vue des jets."));
+        ImGui.TextWrapped(Translate("Puedes volver a abrir esta guía desde Configuración.",
+            "You can reopen this guide from Settings.", "このガイドは設定から再び開けます。",
+            "Du kannst diese Anleitung in den Einstellungen erneut öffnen.", "Vous pouvez rouvrir ce guide depuis les paramètres."));
         var autoParty = configuration.AutoPairParty;
         ImGui.TextWrapped(Localization.Get(configuration.Language, "Requiere que ambas personas lo activen. Solo funciona mientras estéis en el mismo grupo y presentes en la misma instancia. Respeta bloqueos y pausas."));
         if (ImGui.Checkbox(Localization.Get(configuration.Language, "Emparejar automáticamente con mi grupo"), ref autoParty))
