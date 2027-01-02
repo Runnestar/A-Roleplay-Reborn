@@ -3,7 +3,7 @@
     "Author": "Runnestar",
     "Name": "A Roleplay Reborn",
     "InternalName": "A_Roleplay_Reborn",
-    "AssemblyVersion": "0.2.0.2",
+    "AssemblyVersion": "0.2.0.3",
     "Description": "Multiplayer roleplay beta. Automatically connects to the ARR test server and stores character sheets there. Shares rolls with paired players. Selected portraits and public fields are visible to nearby players. Use fictional test data only.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Runnestar/A-Roleplay-Reborn",
@@ -18,9 +18,9 @@
     "LoadPriority": 0,
     "Punchline": "Roleplay profiles and shared tabletop dice rolls.",
     "AcceptsFeedback": true,
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/Runnestar/A-Roleplay-Reborn/dalamud/A_Roleplay_Reborn-0.2.0.2.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/Runnestar/A-Roleplay-Reborn/dalamud/A_Roleplay_Reborn-0.2.0.2.zip",
-    "LastUpdate": 1798909364,
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/Runnestar/A-Roleplay-Reborn/dalamud/A_Roleplay_Reborn-0.2.0.3.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/Runnestar/A-Roleplay-Reborn/dalamud/A_Roleplay_Reborn-0.2.0.3.zip",
+    "LastUpdate": 1798909721,
     "DownloadCount": 0
   }
 ]
