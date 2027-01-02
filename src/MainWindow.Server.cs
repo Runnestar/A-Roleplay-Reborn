@@ -7,8 +7,13 @@ public sealed partial class MainWindow
 {
     internal LocalServerConnection? LocalServer { get; set; }
     private readonly Dictionary<Guid, Stored> confirmed = new();
+    private readonly HashSet<Guid> conflicts = new();
+    private readonly Dictionary<Guid, Fields> orphaned = new();
+    private int generation;
     private Task? operation;
     private Action? complete;
+    private CharacterProfile? creating;
+    private (Guid Id, Fields Values)? rejected;
     private Guid selected;
     private bool loaded;
     private bool refreshRequested;
@@ -29,7 +34,7 @@ public sealed partial class MainWindow
         => chatGui.Print(T("Espera a que el servidor confirme la ficha."), "ARR");
 
     private bool Ready(CharacterProfile profile) =>
-        LocalServer is { Connected: true } && operation == null && selected == profile.Id &&
+        LocalServer is { Connected: true } && operation == null && !conflicts.Contains(profile.Id) && selected == profile.Id &&
         confirmed.TryGetValue(profile.Id, out var saved) && saved.Values == Fields.From(profile);
 
     private bool LoadingSheet => !loaded || operation != null && selected != configuration.ActiveProfileId;
@@ -46,6 +51,66 @@ public sealed partial class MainWindow
         }
         saved.Apply(profile);
         if (configuration.ActiveProfileId == saved.Id) characterName = saved.Name;
+    }
+
+    private Fields? Pending(CharacterProfile profile)
+    {
+        if (!confirmed.TryGetValue(profile.Id, out var previous)) return null;
+        var local = Fields.From(profile);
+        return local == previous.Values ? null : local;
+    }
+
+    private void Reconcile(Stored saved)
+    {
+        var current = configuration.Profiles.FirstOrDefault(p => p.Id == saved.Id);
+        var local = current == null ? null : Pending(current);
+        if (local == null || local == saved.Values)
+        {
+            conflicts.Remove(saved.Id);
+            Accept(saved);
+            return;
+        }
+
+        var previous = confirmed[saved.Id];
+        if (previous.Values != saved.Values)
+            conflicts.Add(saved.Id);
+        Accept(saved);
+        current!.Name = local.Name;
+        current.ClassName = local.ClassName;
+        current.ApparentAge = local.ApparentAge;
+        local.Details?.Apply(current);
+        if (saved.Id == configuration.ActiveProfileId) characterName = local.Name;
+    }
+
+    private void DrawRecovery()
+    {
+        if (orphaned.Count > 0)
+        {
+            var entry = orphaned.First();
+            ImGui.TextWrapped(T("Ficha eliminada en el servidor.") + " " + entry.Value.Name);
+            if (ImGui.SmallButton(T("Copiar borrador")))
+                ImGui.SetClipboardText(System.Text.Json.JsonSerializer.Serialize(entry.Value));
+            ImGui.SameLine();
+            if (ImGui.SmallButton(T("Descartar"))) orphaned.Remove(entry.Key);
+        }
+        var id = configuration.ActiveProfileId;
+        if (rejected is { } invalid && invalid.Id == id && confirmed.TryGetValue(id, out var valid) &&
+            Fields.From(configuration.ActiveProfile) == invalid.Values)
+        {
+            ImGui.TextWrapped(T("El servidor no pudo completar la operación."));
+            if (ImGui.SmallButton(T("Usar servidor"))) { Accept(valid); rejected = null; }
+        }
+        if (!conflicts.Contains(id) || !confirmed.TryGetValue(id, out var remote)) return;
+        ImGui.TextWrapped(T("Cambios en conflicto. Elige qué versión conservar.") + $" ({remote.Name} · v{remote.Revision})");
+        ImGui.BeginDisabled(operation != null || !loaded || LocalServer?.Connected != true);
+        if (ImGui.Button(T("Usar servidor")))
+        {
+            Accept(remote);
+            conflicts.Remove(id);
+        }
+        ImGui.SameLine();
+        if (ImGui.Button(T("Enviar mi borrador"))) conflicts.Remove(id);
+        ImGui.EndDisabled();
     }
 
     internal void UpdateServer()
@@ -68,6 +133,11 @@ public sealed partial class MainWindow
             try { finish(); }
             catch (Exception ex)
             {
+                if (creating != null)
+                {
+                    if (creationDraft == creating) creationDialogOpen = true;
+                    creating = null;
+                }
                 Plugin.Log.Warning(ex, "ARR server operation failed");
                 chatGui.Print(T("El servidor no pudo completar la operación."), "ARR");
                 if ((ex is System.Net.Http.HttpRequestException { StatusCode: System.Net.HttpStatusCode.BadRequest } or InvalidDataException) &&
@@ -85,6 +155,13 @@ public sealed partial class MainWindow
             loaded = false;
             return;
         }
+        if (generation != server.Generation)
+        {
+            generation = server.Generation;
+            selected = Guid.Empty;
+            loaded = false;
+            retryAt = 0;
+        }
         var now = Environment.TickCount64;
         if (now < retryAt) return;
         if (!loaded || refreshRequested && (selected == Guid.Empty || configuration.Profiles.All(p => p.Id != configuration.ActiveProfileId) || Ready(configuration.ActiveProfile)))
@@ -92,10 +169,15 @@ public sealed partial class MainWindow
             refreshRequested = false;
             Start(server.ListProfiles(), list =>
             {
-                confirmed.Clear();
-                foreach (var item in list) Accept(item);
-                foreach (var removed in configuration.Profiles.Where(p => configuration.ServerProfiles.Contains(p.Id) && !confirmed.ContainsKey(p.Id)).ToArray())
+                var ids = list.Select(p => p.Id).ToHashSet();
+                foreach (var item in list) Reconcile(item);
+                foreach (var removed in configuration.Profiles.Where(p => configuration.ServerProfiles.Contains(p.Id) && !ids.Contains(p.Id)).ToArray())
+                {
+                    if (Pending(removed) is { } pending) orphaned[removed.Id] = pending;
+                    confirmed.Remove(removed.Id);
+                    conflicts.Remove(removed.Id);
                     RemoveLocalProfile(removed);
+                }
                 configuration.ServerProfiles.IntersectWith(confirmed.Keys);
                 if (configuration.Profiles.All(p => p.Id != configuration.ActiveProfileId || p.IsArchived))
                     configuration.ActiveProfileId = configuration.Profiles.FirstOrDefault(p => !p.IsArchived)?.Id ?? Guid.Empty;
@@ -118,14 +200,19 @@ public sealed partial class MainWindow
         {
             Start(server.LoadOrCreate(profile, !configuration.ServerProfiles.Contains(profile.Id)), saved =>
             {
-                Accept(saved);
+                Reconcile(saved);
                 selected = saved.Id;
                 saveConfiguration(configuration);
             });
             return;
         }
         var fields = Fields.From(profile);
-        if (fields == confirmed[profile.Id].Values) return;
+        if (fields == confirmed[profile.Id].Values)
+        {
+            conflicts.Remove(profile.Id);
+            return;
+        }
+        if (conflicts.Contains(profile.Id) || rejected == (profile.Id, fields)) return;
         if (draftId != profile.Id || draft != fields)
         {
             draft = fields;
@@ -133,11 +220,22 @@ public sealed partial class MainWindow
             editDue = now + 700;
         }
         if (now < editDue) return;
-        Start(server.UpdateProfile(profile.Id, confirmed[profile.Id].Revision, fields), saved =>
+        var update = server.UpdateProfile(profile.Id, confirmed[profile.Id].Revision, fields);
+        Start(update, saved =>
         {
             if (Fields.From(profile) == fields) Accept(saved);
             else confirmed[profile.Id] = saved;
         });
+        var finishUpdate = complete!;
+        complete = () =>
+        {
+            try { finishUpdate(); rejected = null; }
+            catch (System.Net.Http.HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.BadRequest)
+            {
+                rejected = (profile.Id, fields);
+                chatGui.Print(T("El servidor no pudo completar la operación."), "ARR");
+            }
+        };
     }
 
     private bool StartCreation(CharacterProfile profile)
@@ -147,8 +245,10 @@ public sealed partial class MainWindow
             ReportUnavailable();
             return false;
         }
+        creating = profile;
         Start(server.LoadOrCreate(profile), saved =>
         {
+            creating = null;
             Accept(saved);
             selected = saved.Id;
             SetActiveProfile(saved.Id);
@@ -187,7 +287,7 @@ public sealed partial class MainWindow
         var steps = (saved.Build?.Steps ?? []).ToList();
         if (step != null) steps.Add(step);
         else if (steps.Count > 0) steps.RemoveAt(steps.Count - 1);
-        Start(LocalServer!.UpdateProfile(profile.Id, saved.Revision, saved.Values, steps.ToArray()), Accept);
+        Start(LocalServer!.UpdateProfile(profile.Id, saved.Revision, saved.Values, steps.ToArray()), Reconcile);
     }
 
     private void Roll(string check, int faces = 20, string? title = null)

@@ -14,8 +14,6 @@ internal sealed partial class LocalServerConnection
 {
     internal sealed record PublicSheet(string? Name, string? ClassName, int? Age, string? Race,
         string? Gender, string? Orientation, string? Description, byte[]? Portrait);
-    internal sealed record Invitation(Guid Peer, string? Name);
-    internal readonly ConcurrentQueue<Invitation> Invitations = new();
 
     internal async Task Invite(uint actor)
     {

@@ -460,3 +460,11 @@ El cliente muestra el código personal, las solicitudes entrantes y salientes, l
 - Emparejar ARR desde el menú contextual de un jugador visible. El destinatario puede aceptar, aceptar por 24 horas, rechazar o bloquear. El nombre aparece en la notificación si se ha marcado como público.
 - Consultar ficha ARR muestra los campos publicados a jugadores con presencia recíproca, incluso sin emparejamiento. Los bloqueos y pausas impiden la consulta. Publicar retrato crea una copia independiente de 192 × 240. Para quitar la copia compartida se usa Retirar retrato público.
 - Pendiente de validación dentro de FFXIV con dos clientes. Comprobar menú sobre nombre y personaje, notificaciones, permisos por campo, recorte de retrato y retirada, pausa, bloqueo y cambio de instancia.
+
+## Historial, sesiones y recuperación en develop-local
+
+- Sincronización incluye historial privado desde esta versión, con los últimos 100 encuentros por persona y modalidad, borrado individual del historial propio, rotación de código y renovación con cierre de las demás conexiones. Los encuentros de grupo se registran al detectar presencia mutua con consentimiento. No se reconstruye el pasado.
+- La reconexión vuelve a consultar las fichas. Un borrador pendiente permanece en memoria hasta cerrar el plugin. Si también cambian los campos remotos se pide elegir versión antes de guardar o tirar. Si se elimina la ficha remota se ofrece copiar el borrador. Nunca se reenvían tiradas automáticamente.
+- Verificación local con checks/Connection.csproj en Windows y checks/Events.csproj en el servidor. Usan cuentas de prueba nuevas en la API local.
+- Pendiente en juego con dos clientes: interrumpir la red durante una edición, modificar la misma ficha desde administración, reconectar y probar ambas opciones. Verificar una sola entrega de tiradas y cambios, la salida de grupo y la separación entre instancias de igual territorio.
+- Siguientes etapas: IPC para integraciones, revisión de privacidad y requisitos de Dalamud, integración remota, producción y distribución.

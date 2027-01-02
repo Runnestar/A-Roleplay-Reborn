@@ -15,7 +15,42 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
     private readonly string credentialFile;
     private readonly SemaphoreSlim tokenLock = new(1);
     private readonly HubConnection hub;
-    private Session? session;
+    private volatile Session? session;
+    private volatile bool restarting;
+    private volatile bool expired;
+    internal bool Expired => expired;
+    internal DateTimeOffset? ExpiresAt => session?.ExpiresAt;
+    internal Guid? Account => session?.AccountId;
+    private int generation;
+    internal int Generation => Volatile.Read(ref generation);
+
+    private Task Reconnected()
+    {
+        Interlocked.Increment(ref generation);
+        InvalidatePairs();
+        return Task.CompletedTask;
+    }
+
+    internal async Task Renew()
+    {
+        restarting = true;
+        try
+        {
+            await hub.StopAsync(lifetime.Token).ConfigureAwait(false);
+            await AcquireToken(true).ConfigureAwait(false);
+        }
+        finally
+        {
+            nextConnectAttempt = 0;
+            restarting = false;
+        }
+    }
+
+    internal void Retry()
+    {
+        expired = false;
+        nextConnectAttempt = 0;
+    }
     private Task? connecting;
     private long nextConnectAttempt;
     internal string Status => connecting is { IsFaulted: true } ? "Connection failed" : hub.State.ToString();
@@ -34,20 +69,27 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
         hub.On<string>("ProfileChanged", name => Changes.Enqueue(name));
         hub.On<Invitation>("PairRequested", peer => Invitations.Enqueue(peer));
         hub.On("PairsChanged", InvalidatePairs);
-        hub.Reconnected += _ => { InvalidatePairs(); return Task.CompletedTask; };
+        hub.Reconnected += _ => Reconnected();
     }
 
     internal void Connect()
     {
+        if (restarting || expired) return;
         if (hub.State == HubConnectionState.Disconnected && connecting is not { IsCompleted: false } && Environment.TickCount64 >= nextConnectAttempt)
         {
             _ = connecting?.Exception;
             nextConnectAttempt = Environment.TickCount64 + 15000;
-            connecting = hub.StartAsync(lifetime.Token);
+            connecting = StartHub();
         }
     }
 
-    internal bool Connected => hub.State == HubConnectionState.Connected;
+    private async Task StartHub()
+    {
+        await hub.StartAsync(lifetime.Token).ConfigureAwait(false);
+        await Reconnected().ConfigureAwait(false);
+    }
+
+    internal bool Connected => !restarting && !expired && hub.State == HubConnectionState.Connected;
 
     internal sealed record Details(string RaceApparent,
         string Background,
@@ -228,30 +270,37 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
     private async Task<HttpResponseMessage> SendAuthorized(HttpRequestMessage request)
     {
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", await GetTokenAsync().ConfigureAwait(false));
-        return await http.SendAsync(request, lifetime.Token).ConfigureAwait(false);
+        var response = await http.SendAsync(request, lifetime.Token).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.Unauthorized && session is { } current &&
+            request.Headers.Authorization.Parameter == current.AccessToken)
+            Interlocked.CompareExchange(ref session, null, current);
+        return response;
     }
 
-    private async Task<string?> GetTokenAsync()
+    private Task<string?> GetTokenAsync() => AcquireToken(false);
+
+    private async Task<string?> AcquireToken(bool disconnectOthers)
     {
         var ct = lifetime.Token;
         await tokenLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (session is not null && session.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(1))
-                return session.AccessToken;
+            if (!disconnectOthers && session is { } cached && cached.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(1))
+                return cached.AccessToken;
 
             HttpResponseMessage response;
             if (File.Exists(credentialFile))
             {
                 var bytes = await File.ReadAllBytesAsync(credentialFile, ct).ConfigureAwait(false);
                 var refreshToken = Encoding.UTF8.GetString(ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser));
-                response = await http.PostAsJsonAsync("v1/accounts/refresh", new { refreshToken }, ct).ConfigureAwait(false);
+                response = await http.PostAsJsonAsync("v1/accounts/refresh", new { refreshToken, disconnectOthers }, ct).ConfigureAwait(false);
             }
             else
                 response = await http.PostAsync("v1/accounts/", null, ct).ConfigureAwait(false);
 
             using (response)
             {
+                if (response.StatusCode == HttpStatusCode.Unauthorized) expired = true;
                 response.EnsureSuccessStatusCode();
                 var next = await response.Content.ReadFromJsonAsync<Session>(ct).ConfigureAwait(false)
                     ?? throw new InvalidDataException("Missing session");
@@ -259,6 +308,7 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
                 await File.WriteAllBytesAsync(credentialFile + ".tmp", protectedBytes, ct).ConfigureAwait(false);
                 File.Move(credentialFile + ".tmp", credentialFile, true);
                 session = next;
+                expired = false;
                 return next.AccessToken;
             }
         }
@@ -278,5 +328,5 @@ internal sealed partial class LocalServerConnection : IAsyncDisposable
         tokenLock.Dispose();
     }
 
-    private sealed record Session(string AccessToken, string RefreshToken, DateTimeOffset ExpiresAt);
+    private sealed record Session(Guid AccountId, string AccessToken, string RefreshToken, DateTimeOffset ExpiresAt);
 }

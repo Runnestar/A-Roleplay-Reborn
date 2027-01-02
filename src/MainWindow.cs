@@ -144,6 +144,7 @@ public sealed partial class MainWindow : Window
         while (pendingRollPresentations.TryDequeue(out var received))
             ShowRoll(received.Roll, received.Mine);
         DrawTopTabs();
+        DrawRecovery();
         if (failedImport != Guid.Empty && failedImport == configuration.ActiveProfileId)
             ImGui.TextWrapped(T("Esta ficha local no cumple las reglas del servidor. Crea otra ficha para tirar."));
         if (profileNotice is not null && ImGui.GetTime() < profileNoticeUntil)
@@ -731,6 +732,7 @@ public sealed partial class MainWindow : Window
             creationDraft.Name = creationName.Trim();
             creationDraft.ClassName = creationClass.Trim();
             creationDraft.CurrentHp = creationDraft.MaximumHp;
+            creationDraft.ProficiencyRanks.Clear();
             foreach (var skillId in creationSkills)
                 creationDraft.ProficiencyRanks[skillId] = 1;
             foreach (var saveId in creationSaves)
@@ -1453,7 +1455,7 @@ public sealed partial class MainWindow : Window
         if (LocalServer is { } server)
         {
             ImGui.TextUnformatted($"ARR local · SignalR · {server.Status}");
-            if (server.Connected) pairingPanel.Draw(server, L);
+            pairingPanel.Draw(server, L);
 
         }
     }

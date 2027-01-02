@@ -9,11 +9,23 @@ internal sealed class PairingPanel
     private Task? changing;
     private string code = "";
     private string notice = "";
+    private string? confirm;
     private int version = -1;
     private long nextRead;
 
     internal void Draw(LocalServerConnection server, Func<string,string> translate)
     {
+        if (server.Expired)
+        {
+            ImGui.TextWrapped(translate("Sesión caducada o revocada."));
+            if (ImGui.Button(translate("Reintentar"))) server.Retry();
+            return;
+        }
+        if (!server.Connected)
+        {
+            if (ImGui.Button(translate("Reintentar"))) server.Retry();
+            return;
+        }
         var now = Environment.TickCount64;
         if (reading is { IsCompleted: true })
         {
@@ -38,6 +50,8 @@ internal sealed class PairingPanel
         if (list == null) return;
         ImGui.TextWrapped($"{translate("Mi código")}: {list.Code}");
         if (ImGui.SmallButton(translate("Copiar código"))) ImGui.SetClipboardText(list.Code.ToString());
+        ImGui.SameLine();
+        Confirm("Regenerar código", () => server.ManagePairs(false));
         ImGui.TextUnformatted(translate("Código de otra persona"));
         ImGui.SetNextItemWidth(-1);
         ImGui.InputText("##pair-code", ref code, 40);
@@ -56,6 +70,45 @@ internal sealed class PairingPanel
         if (ImGui.CollapsingHeader(translate("Grupo temporal")))
             foreach (var peer in server.PresentPeers.Where(p => !list.Peers.Any(saved => saved.PeerId == p.Account && saved.State == "active")))
                 ImGui.TextWrapped(peer.Name);
+
+        if (ImGui.CollapsingHeader(translate("Historial de emparejamientos")))
+        {
+            if (list.History.Length == 0) ImGui.TextDisabled(translate("Sin encuentros registrados"));
+            else Confirm("Borrar mi historial", () => server.ManagePairs(true));
+            foreach (var item in list.History)
+            {
+                var kind = item.Kind switch { "party" => "Grupo temporal", "day" => "24 h", _ => "Permanente" };
+                ImGui.TextUnformatted($"{item.Since.LocalDateTime:g} · {translate(kind)}");
+                ImGui.TextUnformatted(item.Name ?? item.Peer.ToString());
+                ImGui.Separator();
+            }
+        }
+        if (ImGui.CollapsingHeader(translate("Sesión ARR")))
+        {
+            ImGui.TextUnformatted($"ARR · {server.Account}");
+            ImGui.TextUnformatted($"{translate("Hasta")} {server.ExpiresAt?.LocalDateTime:g}");
+            Confirm("Renovar sesión y cerrar las demás", server.Renew);
+        }
+
+        void Confirm(string label, Func<Task> run)
+        {
+            ImGui.PushID(label);
+            ImGui.BeginDisabled(changing != null);
+            if (confirm == label)
+            {
+                ImGui.TextWrapped(translate(label));
+                if (ImGui.SmallButton(translate("Aceptar")))
+                {
+                    changing = run();
+                    confirm = null;
+                }
+                ImGui.SameLine();
+                if (ImGui.SmallButton(translate("Cancelar"))) confirm = null;
+            }
+            else if (ImGui.SmallButton(translate(label))) confirm = label;
+            ImGui.EndDisabled();
+            ImGui.PopID();
+        }
 
         void Group(string title, string state)
         {
