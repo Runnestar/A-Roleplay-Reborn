@@ -87,39 +87,78 @@ public sealed partial class MainWindow
         publicSheet = null;
     }
 
-    private void PortraitControls(CharacterProfile profile, bool hasImage)
+    private Task? portraitWrite;
+    private CharacterProfile? writingProfile;
+    private string writingPath = "";
+    private readonly Dictionary<Guid, long> retryPortrait = new();
+
+    private void SyncPortrait(LocalServerConnection server)
     {
-        if (LocalServer is not { Connected:true } server || !confirmed.TryGetValue(profile.Id,out var saved)) return;
-        ImGui.BeginDisabled(socialAction != null);
-        if (hasImage && ImGui.Button(T(saved.HasPortrait ? "Actualizar retrato público" : "Publicar retrato")))
+        if (portraitWrite is { IsCompleted: false }) return;
+        if (portraitWrite is { } finished)
         {
-            var source = textureProvider.GetFromFile(profile.PortraitPath).GetWrapOrEmpty();
-            if (source.Handle != nint.Zero && source.Width > 0 && source.Height > 0)
+            var profile = writingProfile!;
+            portraitWrite = null;
+            writingProfile = null;
+            if (finished.IsCompletedSuccessfully)
             {
-                var (uv0,uv1) = CoverUv(source.Width,source.Height,192,240);
-                SetPublicPortrait(server,profile.Id,source,uv0,uv1);
+                if (confirmed.TryGetValue(profile.Id, out var saved))
+                    confirmed[profile.Id] = saved with { HasPortrait = writingPath.Length != 0 };
+                if (profile.PortraitPath == writingPath)
+                {
+                    profile.PortraitPending = false;
+                    saveConfiguration(configuration);
+                }
+                retryPortrait.Remove(profile.Id);
+            }
+            else
+            {
+                _ = finished.Exception;
+                DelayPortrait(profile.Id);
             }
         }
-        if (saved.HasPortrait && ImGui.Button(T("Retirar retrato público")))
-            SetPublicPortrait(server,profile.Id,null,Vector2.Zero,Vector2.One);
-        ImGui.EndDisabled();
+        if (!server.Connected || !loaded) return;
+        var now = Environment.TickCount64;
+        foreach (var profile in configuration.Profiles)
+        {
+            if (!profile.PortraitPending || !confirmed.ContainsKey(profile.Id) ||
+                now < retryPortrait.GetValueOrDefault(profile.Id)) continue;
+            IDalamudTextureWrap? source = null;
+            var uv0 = Vector2.Zero;
+            var uv1 = Vector2.One;
+            if (profile.PortraitPath.Length != 0)
+            {
+                if (!File.Exists(profile.PortraitPath))
+                {
+                    DelayPortrait(profile.Id);
+                    continue;
+                }
+                var image = textureProvider.GetFromFile(profile.PortraitPath);
+                if (!image.TryGetWrap(out source, out var error))
+                {
+                    if (error != null) DelayPortrait(profile.Id);
+                    continue;
+                }
+                if (source.Width <= 0 || source.Height <= 0) continue;
+                (uv0, uv1) = CoverUv(source.Width, source.Height, 192, 240);
+            }
+            writingProfile = profile;
+            writingPath = profile.PortraitPath;
+            portraitWrite = server.SetPortrait(profile.Id, source, uv0, uv1);
+            return;
+        }
     }
 
-    private Action? portraitConfirmed;
-    private void SetPublicPortrait(LocalServerConnection server, Guid id, IDalamudTextureWrap? source, Vector2 uv0, Vector2 uv1)
+    private void DelayPortrait(Guid id)
     {
-        var published = source != null;
-        socialAction = server.SetPortrait(id,source,uv0,uv1);
-        portraitConfirmed = () =>
-        {
-            if (confirmed.TryGetValue(id,out var saved)) confirmed[id] = saved with { HasPortrait=published };
-            refreshRequested = true;
-        };
+        if (!retryPortrait.ContainsKey(id)) chatGui.Print(T("No se pudo sincronizar el retrato. Se reintentará."), "ARR");
+        retryPortrait[id] = Environment.TickCount64 + 15000;
     }
 
     internal void DrawSocial()
     {
         if (LocalServer is not { } server) return;
+        SyncPortrait(server);
         if (socialAction is { IsCompleted:true })
         {
             if (!socialAction.IsCompletedSuccessfully)
@@ -129,12 +168,10 @@ public sealed partial class MainWindow
             }
             else
             {
-                portraitConfirmed?.Invoke();
                 if (actionMessage != null) chatGui.Print(T(actionMessage),"ARR");
             }
             socialAction = null;
             actionMessage = null;
-            portraitConfirmed = null;
         }
         if (readingSheet is { IsCompleted:true } read)
         {
